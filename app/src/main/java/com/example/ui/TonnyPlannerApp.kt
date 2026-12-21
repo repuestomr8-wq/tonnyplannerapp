@@ -33,6 +33,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -45,6 +46,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavGraph.Companion.findStartDestination
@@ -118,6 +122,17 @@ fun TonnyPlannerApp(
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route ?: TonnyRoutes.TODAY
     val snackbarHostState = remember { SnackbarHostState() }
+    val lifecycleOwner = LocalLifecycleOwner.current
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                viewModel.refreshForCurrentDay()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     LaunchedEffect(uiState.feedbackBanner) {
         val msg = uiState.feedbackBanner
@@ -226,11 +241,13 @@ fun TonnyPlannerApp(
                                 onComposerTextChanged = viewModel::updateComposerText,
                                 onListeningChanged = viewModel::setAssistantListening,
                                 onVoiceError = viewModel::setAssistantVoiceError,
+                                onFallbackToText = viewModel::fallbackVoiceToTextSilently,
                                 onTtsSupportedChanged = viewModel::setTtsSupported,
                                 onToggleTtsMuted = viewModel::toggleTtsMuted,
                                 onSendMessage = viewModel::sendAssistantMessage,
                                 onTtsSpeakingStarted = viewModel::onTtsSpeakingStarted,
                                 onTtsSpeakingFinished = viewModel::onTtsSpeakingFinished,
+                                onAudioLevelChanged = viewModel::updateAudioLevel,
                                 onUpdateMessageDraft = viewModel::updateMessageDraft,
                                 onConfirmMessageDraft = viewModel::confirmMessageDraft
                             )
@@ -266,6 +283,8 @@ fun TonnyPlannerApp(
         if (activeFocus != null && uiState.isFocusOverlayOpen) {
             FocusModeScreen(
                 session = activeFocus,
+                onboardingMinutes = uiState.onboarding.dailyMinutes,
+                morningBonusEnabled = uiState.userProfile.preferences.morningBonusTipsEnabled,
                 onSelectPreset = viewModel::selectFocusPreset,
                 onToggleTimer = viewModel::toggleFocusTimer,
                 onResetTimer = viewModel::resetFocusTimer,

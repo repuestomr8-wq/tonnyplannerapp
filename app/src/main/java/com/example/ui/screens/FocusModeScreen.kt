@@ -68,6 +68,8 @@ import java.util.Locale
 @Composable
 fun FocusModeScreen(
     session: FocusSessionState,
+    onboardingMinutes: Int = 15,
+    morningBonusEnabled: Boolean = true,
     onSelectPreset: (Int) -> Unit,
     onToggleTimer: () -> Unit,
     onResetTimer: () -> Unit,
@@ -80,7 +82,8 @@ fun FocusModeScreen(
     val minutes = session.remainingSeconds / 60
     val seconds = session.remainingSeconds % 60
     val formattedClock = String.format(Locale.US, "%02d:%02d", minutes, seconds)
-    val potentialXp = if (DateTimeUtils.isCurrentlyMorning()) 15 else 10
+    val potentialXp = if (morningBonusEnabled && DateTimeUtils.isCurrentlyMorning()) 15 else 10
+    val presetOptions = (listOf(onboardingMinutes.coerceAtLeast(1), 15, 25, 45)).distinct().sorted()
 
     Column(
         modifier = modifier
@@ -192,12 +195,12 @@ fun FocusModeScreen(
                     modifier = Modifier.testTag("focus_timer_display")
                 )
 
-                // Presets: 15, 25, 45 min
+                // Presets including onboarding dailyMinutes + standard focus blocks
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    listOf(15, 25, 45).forEach { preset ->
+                    presetOptions.forEach { preset ->
                         FilterChip(
                             selected = session.presetMinutes == preset,
                             onClick = { onSelectPreset(preset) },

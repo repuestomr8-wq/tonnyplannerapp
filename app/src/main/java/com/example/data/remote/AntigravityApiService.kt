@@ -140,42 +140,43 @@ class MockAntigravityPlannerService : AntigravityPlannerService {
         referenceDate: String,
         use24HourFormat: Boolean
     ): AssistantReplyResult {
-        delay(420)
+        delay(240)
         val trimmed = userText.trim()
         val lower = trimmed.lowercase()
 
-        // Greeting / small talk
-        if (lower in listOf("hola", "buenas", "hey", "holi", "buenos dias", "buenos días", "buenas tardes", "buenas noches")) {
-            return AssistantReplyResult(
-                replyText = "¡Hola! Qué gusto hablar contigo. Dime una tarea, un hábito o una hora y te ayudo a dejarla lista en tu calendario."
-            )
-        }
-
-        if (lower.contains("gracias") || lower.contains("listo") || lower.contains("genial") || lower.contains("perfecto")) {
-            return AssistantReplyResult(
-                replyText = "¡Con mucho gusto! Recuerda que si completas algo antes de las 12 del mediodía sumas multiplicador matutino x1.5."
-            )
-        }
-
-        if (lower.contains("xp") || lower.contains("nivel") || lower.contains("puntos")) {
-            return AssistantReplyResult(
-                replyText = "Cada tarea o hábito otorga 10 XP base. Si lo completas antes de las 12:00 PM ganas 15 XP con bonus matutino. Sin rachas ni presiones."
-            )
-        }
-
-        if (lower.contains("que tengo") || lower.contains("qué tengo") || lower.contains("pendiente") || lower.contains("agenda")) {
-            return AssistantReplyResult(
-                replyText = "Puedes revisar tu agenda en Bandeja o Calendario, o dictarme cualquier nuevo bloque y lo preparo para ti aquí mismo."
-            )
-        }
-
-        val parsed = VoiceScheduleParser.parse(
+        // First check if user actually intends to create/schedule a task or habit
+        val parsed = VoiceScheduleParser.parseIfScheduleIntent(
             VoiceParsePayload(
                 rawTranscript = trimmed,
                 referenceDate = referenceDate,
                 userLocalTime = DateTimeUtils.nowLocalTimeHm()
             )
         )
+
+        if (parsed == null) {
+            val chatReply = when {
+                lower in listOf("hola", "buenas", "hey", "holi", "buenos dias", "buenos días", "buenas tardes", "buenas noches") ||
+                    lower.startsWith("hola ") || lower.startsWith("buenos ") || lower.startsWith("buenas ") ->
+                    "¡Hola! Qué gusto saludarte. Cuéntame cómo va tu día o dime qué tarea o hábito quieres agendar."
+                lower.contains("como estas") || lower.contains("cómo estás") || lower.contains("qué tal") || lower.contains("que tal") ->
+                    "¡Muy bien y listo para ayudarte! Estoy por aquí tranquilo en el bosque. ¿Quieres charlar un rato o planificamos un bloque?"
+                lower.contains("cansad") || lower.contains("abrumad") || lower.contains("estres") || lower.contains("estrés") ->
+                    "Respira hondo, sin presiones ni rachas que te agobien. Si quieres podemos elegir una sola cosa pequeña de 5 o 10 minutos para hoy."
+                lower.contains("gracias") || lower.contains("genial") || lower.contains("perfecto") || lower.contains("listo") ->
+                    "¡Con mucho gusto! Aquí estoy cuando necesites organizar tu día a tu ritmo."
+                lower.contains("xp") || lower.contains("nivel") || lower.contains("puntos") ->
+                    "Cada tarea o hábito suma +10 XP base. Si lo completas antes de las 12:00 con el bonus matutino activo ganas +15 XP (x1.5)."
+                lower.contains("que tengo") || lower.contains("qué tengo") || lower.contains("pendiente") || lower.contains("mi agenda") ->
+                    "Puedes ver todos tus pendientes en Bandeja o Calendario. Si quieres agregar algo nuevo, solo dime qué y a qué hora."
+                lower.contains("chiste") ->
+                    "¿Qué hace un capibara con gafas? ¡Organiza su día con mucha claridad! Cuando quieras agendamos algo."
+                lower.contains("quien eres") || lower.contains("quién eres") || lower.contains("que puedes hacer") || lower.contains("qué puedes hacer") || lower.contains("ayuda") ->
+                    "Soy Tonny, tu compañero de planificación tranquila. Podemos conversar normal, o puedes dictarme cosas como \"Meditar cada mañana a las 7\" y te preparo la tarjeta para tu calendario."
+                else ->
+                    "¡Te escucho! Si quieres conversar aquí estoy, y si deseas agregar algo a tu agenda dime la actividad (por ejemplo: \"Leer mañana a las 18:00\")."
+            }
+            return AssistantReplyResult(replyText = chatReply)
+        }
 
         val dateLabel = DateTimeUtils.formatReadableDate(parsed.suggestedDate)
         val timeRange = DateTimeUtils.formatTimeRange(
@@ -188,7 +189,7 @@ class MockAntigravityPlannerService : AntigravityPlannerService {
         val reply = if (timeRange != null) {
             "¡Claro! Preparé este $typeWord: \"${parsed.suggestedTitle}\" para $dateLabel ($timeRange). Revisa la tarjeta y confírmalo cuando quieras."
         } else {
-            "¡Entendido! Preparé este $typeWord: \"${parsed.suggestedTitle}\" para $dateLabel. Si quieres puedes añadirle hora de inicio y fin abajo antes de guardar."
+            "¡Entendido! Preparé este $typeWord: \"${parsed.suggestedTitle}\" para $dateLabel. Si quieres puedes añadirle hora de inicio y fin antes de guardar."
         }
 
         return AssistantReplyResult(
@@ -203,29 +204,15 @@ class MockAntigravityPlannerService : AntigravityPlannerService {
         )
     }
 
-    override suspend fun syncCreatedItem(item: TaskOrHabit): TaskOrHabit {
-        delay(60)
-        return item
-    }
+    override suspend fun syncCreatedItem(item: TaskOrHabit): TaskOrHabit = item
 
-    override suspend fun syncUpdatedItem(item: TaskOrHabit): TaskOrHabit {
-        delay(50)
-        return item
-    }
+    override suspend fun syncUpdatedItem(item: TaskOrHabit): TaskOrHabit = item
 
-    override suspend fun syncDeletedItem(itemId: String) {
-        delay(40)
-    }
+    override suspend fun syncDeletedItem(itemId: String) = Unit
 
-    override suspend fun syncOnboarding(answers: OnboardingAnswers): OnboardingAnswers {
-        delay(60)
-        return answers
-    }
+    override suspend fun syncOnboarding(answers: OnboardingAnswers): OnboardingAnswers = answers
 
-    override suspend fun syncUserProfile(profile: UserProfileState): UserProfileState {
-        delay(60)
-        return profile
-    }
+    override suspend fun syncUserProfile(profile: UserProfileState): UserProfileState = profile
 }
 
 fun TaskOrHabit.toDto(): TaskOrHabitDto = TaskOrHabitDto(

@@ -3,45 +3,144 @@ package com.example
 import com.example.data.remote.VoiceScheduleParser
 import com.example.data.repository.GamificationEngine
 import com.example.model.ItemType
+import com.example.model.TaskOrHabit
 import com.example.model.VoiceParsePayload
 import com.example.utils.DateTimeUtils
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class TonnyPlannerUnitTest {
 
     @Test
-    fun xpCalculation_appliesMorningMultiplierBeforeNoon() {
-        val (morningXp, morningMult) = GamificationEngine.calculateAwardedXp(isMorning = true)
+    fun xpCalculation_appliesMorningMultiplierBeforeNoonWhenEnabled() {
+        val (morningXp, morningMult) = GamificationEngine.calculateAwardedXp(
+            isMorning = true,
+            morningBonusEnabled = true
+        )
         assertEquals(15, morningXp)
         assertEquals(1.5, morningMult, 0.001)
 
-        val (baseXp, baseMult) = GamificationEngine.calculateAwardedXp(isMorning = false)
+        val (disabledBonusXp, disabledBonusMult) = GamificationEngine.calculateAwardedXp(
+            isMorning = true,
+            morningBonusEnabled = false
+        )
+        assertEquals(10, disabledBonusXp)
+        assertEquals(1.0, disabledBonusMult, 0.001)
+
+        val (baseXp, baseMult) = GamificationEngine.calculateAwardedXp(
+            isMorning = false,
+            morningBonusEnabled = true
+        )
         assertEquals(10, baseXp)
         assertEquals(1.0, baseMult, 0.001)
     }
 
     @Test
-    fun levelProgression_rollsOverExcessXpAndSupportsExactReversal() {
+    fun levelProgression_rollsOverExcessXpAndClampsAtZero() {
         val at95 = GamificationEngine.computeLevelProgress(95)
         assertEquals(1, at95.level)
         assertEquals(95, at95.currentLevelXp)
         assertEquals(100, at95.nextLevelXpRequired)
 
-        val at110 = GamificationEngine.computeLevelProgress(110)
-        assertEquals(2, at110.level)
-        assertEquals(10, at110.currentLevelXp)
-        assertEquals(200, at110.nextLevelXpRequired)
+        val at100 = GamificationEngine.computeLevelProgress(100)
+        assertEquals(2, at100.level)
+        assertEquals(0, at100.currentLevelXp)
+        assertEquals(200, at100.nextLevelXpRequired)
 
-        val at325 = GamificationEngine.computeLevelProgress(325)
-        assertEquals(3, at325.level)
-        assertEquals(25, at325.currentLevelXp)
-        assertEquals(300, at325.nextLevelXpRequired)
+        val at300 = GamificationEngine.computeLevelProgress(300)
+        assertEquals(3, at300.level)
+        assertEquals(0, at300.currentLevelXp)
+        assertEquals(300, at300.nextLevelXpRequired)
+
+        val clamped = GamificationEngine.computeLevelProgress(-25)
+        assertEquals(1, clamped.level)
+        assertEquals(0, clamped.currentLevelXp)
 
         val reverted = GamificationEngine.computeLevelProgress(110 - 15)
         assertEquals(1, reverted.level)
         assertEquals(95, reverted.currentLevelXp)
+    }
+
+    @Test
+    fun dailyHabitReset_resetsOnlyHabitsAndLeavesTasksUntouched() {
+        val yesterday = "2026-12-19"
+        val today = "2026-12-20"
+        val items = listOf(
+            TaskOrHabit(
+                id = "h1",
+                title = "Respirar 5 min",
+                type = ItemType.HABIT,
+                scheduledDate = yesterday,
+                startTime = "08:00",
+                endTime = "08:10",
+                completed = true,
+                completedAt = "${yesterday}T08:05:00",
+                xpAwarded = 15
+            ),
+            TaskOrHabit(
+                id = "t1",
+                title = "Enviar informe",
+                type = ItemType.TASK,
+                scheduledDate = yesterday,
+                startTime = "14:00",
+                endTime = "15:00",
+                completed = true,
+                completedAt = "${yesterday}T14:30:00",
+                xpAwarded = 10
+            )
+        )
+
+        val reset = GamificationEngine.prepareDailyHabitReset(items, today)
+        assertEquals(1, reset.updatedHabits.size)
+        val resetHabit = reset.updatedHabits.first()
+        assertEquals("h1", resetHabit.id)
+        assertFalse(resetHabit.completed)
+        assertNull(resetHabit.completedAt)
+        assertEquals(0, resetHabit.xpAwarded)
+        assertEquals(today, resetHabit.scheduledDate)
+        assertEquals(1, reset.archivedMorningCount)
+        assertEquals(15, reset.archivedMorningXp)
+        assertEquals(0, reset.archivedBaseCount)
+    }
+
+    @Test
+    fun voiceParser_distinguishesNormalChatFromScheduleIntent() {
+        val today = DateTimeUtils.todayIso()
+
+        val casualInputs = listOf(
+            "Hola",
+            "¿Cómo estás hoy?",
+            "Estoy cansado",
+            "Gracias Tonny",
+            "¿Qué tengo pendiente en mi agenda?"
+        )
+        casualInputs.forEach { text ->
+            assertFalse("Expected chat only for: $text", VoiceScheduleParser.hasScheduleIntent(text))
+            assertNull(
+                VoiceScheduleParser.parseIfScheduleIntent(
+                    VoiceParsePayload(text, today, "10:00")
+                )
+            )
+        }
+
+        val scheduleInputs = listOf(
+            "Meditar 10 minutos cada mañana a las 7",
+            "Reunión mañana de 18:00 a 19:00",
+            "Agregar tarea revisar métricas",
+            "Estudiar inglés hoy"
+        )
+        scheduleInputs.forEach { text ->
+            assertTrue("Expected schedule intent for: $text", VoiceScheduleParser.hasScheduleIntent(text))
+            assertNotNull(
+                VoiceScheduleParser.parseIfScheduleIntent(
+                    VoiceParsePayload(text, today, "10:00")
+                )
+            )
+        }
     }
 
     @Test

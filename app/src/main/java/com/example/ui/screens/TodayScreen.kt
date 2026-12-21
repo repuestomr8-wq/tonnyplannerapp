@@ -95,10 +95,12 @@ fun TodayScreen(
     onOpenCreateSheet: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val dateStrip = remember { DateTimeUtils.getHorizontalDateStrip() }
+    val todayIso = DateTimeUtils.todayIso()
+    val dateStrip = remember(todayIso) { DateTimeUtils.getHorizontalDateStrip(todayIso) }
     val habits = uiState.selectedDateHabits
     val tasks = uiState.selectedDateTasks
     val use24h = uiState.userProfile.preferences.use24HourFormat
+    val morningBonusEnabled = uiState.userProfile.preferences.morningBonusTipsEnabled
     val suggestedFocusTask = tasks.firstOrNull { !it.completed }
 
     Box(
@@ -147,7 +149,10 @@ fun TodayScreen(
 
             // Level & XP card
             item {
-                LevelXpHeaderCard(gamification = uiState.gamification)
+                LevelXpHeaderCard(
+                    gamification = uiState.gamification,
+                    morningBonusEnabled = morningBonusEnabled
+                )
             }
 
             // Month & horizontal date strip card with green "Hoy >" link to Calendar

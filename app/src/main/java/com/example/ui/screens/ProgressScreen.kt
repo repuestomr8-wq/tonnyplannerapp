@@ -197,7 +197,7 @@ fun ProgressScreen(
                     cardBorder = TonnyPurpleBorder,
                     value = "${metrics.morningXpTotal} XP",
                     label = "XP matutina\nx1.5",
-                    footnote = "${metrics.morningCompletionsCount} antes 12pm",
+                    footnote = "${metrics.morningCompletionsCount} antes 12:00",
                     footnoteColor = TonnyPurpleBright,
                     modifier = Modifier.weight(1f)
                 )
@@ -206,7 +206,10 @@ fun ProgressScreen(
 
         // Level & XP Bar Card
         item {
-            LevelXpHeaderCard(gamification = uiState.gamification)
+            LevelXpHeaderCard(
+                gamification = uiState.gamification,
+                morningBonusEnabled = uiState.userProfile.preferences.morningBonusTipsEnabled
+            )
         }
 
         // "¡Tonny dice: ...!" Banner

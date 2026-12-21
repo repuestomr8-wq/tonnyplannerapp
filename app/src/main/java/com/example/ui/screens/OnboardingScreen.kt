@@ -120,12 +120,12 @@ fun OnboardingScreen(
     modifier: Modifier = Modifier
 ) {
     var stepIndex by remember { mutableIntStateOf(0) }
-    var selectedGoal by remember { mutableStateOf(initialAnswers.mainGoal) }
-    var selectedMinutes by remember {
+    var selectedGoal by remember(initialAnswers.mainGoal) { mutableStateOf(initialAnswers.mainGoal) }
+    var selectedMinutes by remember(initialAnswers.dailyMinutes) {
         mutableStateOf(if (initialAnswers.dailyMinutes > 0) initialAnswers.dailyMinutes.toString() else "15")
     }
-    var selectedCapture by remember { mutableStateOf(initialAnswers.capturePreference) }
-    var selectedSource by remember { mutableStateOf(initialAnswers.discoverySource) }
+    var selectedCapture by remember(initialAnswers.capturePreference) { mutableStateOf(initialAnswers.capturePreference) }
+    var selectedSource by remember(initialAnswers.discoverySource) { mutableStateOf(initialAnswers.discoverySource) }
 
     // Editable first-item micro-action fields (initialized when reaching step 4)
     var firstTitle by remember { mutableStateOf("") }
@@ -446,7 +446,8 @@ fun OnboardingScreen(
                             OutlinedTextField(
                                 value = firstStart,
                                 onValueChange = { firstStart = it },
-                                label = { Text("Inicio") },
+                                label = { Text("Inicio (24h)") },
+                                placeholder = { Text("09:00") },
                                 singleLine = true,
                                 modifier = Modifier.weight(1f),
                                 shape = RoundedCornerShape(12.dp),
@@ -460,7 +461,8 @@ fun OnboardingScreen(
                             OutlinedTextField(
                                 value = firstEnd,
                                 onValueChange = { firstEnd = it },
-                                label = { Text("Fin") },
+                                label = { Text("Fin (24h)") },
+                                placeholder = { Text("09:30") },
                                 singleLine = true,
                                 modifier = Modifier.weight(1f),
                                 shape = RoundedCornerShape(12.dp),
@@ -476,7 +478,7 @@ fun OnboardingScreen(
                 }
 
                 Text(
-                    text = "Tip: si completas antes de las 12:00 PM sumas bonus matutino x1.5 XP.",
+                    text = "Tip: si completas antes de las 12:00 sumas bonus matutino x1.5 XP.",
                     style = MaterialTheme.typography.bodySmall,
                     color = TonnyTextSecondary,
                     modifier = Modifier.padding(horizontal = 4.dp)

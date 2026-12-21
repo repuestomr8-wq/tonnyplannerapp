@@ -12,21 +12,33 @@ class SpeechCaptureHelper(
     private val onPartialResult: (String) -> Unit,
     private val onFinalResult: (String) -> Unit,
     private val onErrorMessage: (String) -> Unit,
-    private val onListeningChanged: (Boolean) -> Unit
+    private val onListeningChanged: (Boolean) -> Unit,
+    private val onFallbackToText: () -> Unit = {}
 ) {
     private var recognizer: SpeechRecognizer? = null
 
-    fun isAvailable(): Boolean = SpeechRecognizer.isRecognitionAvailable(context)
+    fun isAvailable(): Boolean = runCatching {
+        SpeechRecognizer.isRecognitionAvailable(context)
+    }.getOrDefault(false)
 
     fun startListening() {
         if (!isAvailable()) {
-            onErrorMessage("El reconocimiento de voz no está disponible en este dispositivo. Puedes escribir o editar el comando manualmente.")
             onListeningChanged(false)
+            onFallbackToText()
             return
         }
 
         stopListening()
-        val speechRecognizer = SpeechRecognizer.createSpeechRecognizer(context)
+        val speechRecognizer = runCatching {
+            SpeechRecognizer.createSpeechRecognizer(context)
+        }.getOrNull()
+
+        if (speechRecognizer == null) {
+            onListeningChanged(false)
+            onFallbackToText()
+            return
+        }
+
         recognizer = speechRecognizer
 
         speechRecognizer.setRecognitionListener(object : RecognitionListener {
@@ -44,13 +56,22 @@ class SpeechCaptureHelper(
 
             override fun onError(error: Int) {
                 onListeningChanged(false)
-                val msg = when (error) {
-                    SpeechRecognizer.ERROR_NO_MATCH -> "No entendí el audio. Intenta de nuevo o escríbelo abajo."
-                    SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "No se detectó voz. Intenta de nuevo o escríbelo abajo."
-                    SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "Permiso de micrófono requerido. Usa el campo de texto."
-                    else -> "Reconocimiento no disponible ($error). Puedes escribir el comando directamente."
+                when (error) {
+                    SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS,
+                    SpeechRecognizer.ERROR_AUDIO,
+                    SpeechRecognizer.ERROR_CLIENT,
+                    SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> {
+                        // Silent fallback to text input when mic/recognizer isn't permitted or supported
+                        onFallbackToText()
+                    }
+                    SpeechRecognizer.ERROR_NO_MATCH ->
+                        onErrorMessage("No entendí el audio. Intenta de nuevo o escríbelo abajo.")
+                    SpeechRecognizer.ERROR_SPEECH_TIMEOUT ->
+                        onErrorMessage("No se detectó voz. Puedes escribir tu mensaje abajo.")
+                    else -> {
+                        onFallbackToText()
+                    }
                 }
-                onErrorMessage(msg)
             }
 
             override fun onResults(results: Bundle?) {
@@ -86,7 +107,7 @@ class SpeechCaptureHelper(
             speechRecognizer.startListening(intent)
         }.onFailure {
             onListeningChanged(false)
-            onErrorMessage("No se pudo iniciar el micrófono. Escribe tu tarea o hábito directamente.")
+            onFallbackToText()
         }
     }
 

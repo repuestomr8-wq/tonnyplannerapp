@@ -36,6 +36,102 @@ object VoiceScheduleParser {
         "domingo" to Calendar.SUNDAY
     )
 
+    private val scheduleCommandVerbs = listOf(
+        "crear", "crea", "agendar", "agenda", "agendame", "programar", "programa", "programame",
+        "recordar", "recuerda", "recuerdame", "anotar", "anota", "anotame",
+        "agregar", "agrega", "agregame", "anadir", "anade", "poner", "pon", "ponme",
+        "planificar", "planifica", "organizar", "organiza", "reservar", "reserva",
+        "tarea", "pendiente", "bloque", "reunion", "cita", "recordatorio"
+    )
+
+    private val actionActivityVerbs = listOf(
+        "meditar", "leer", "estudiar", "repasar", "revisar", "enviar", "escribir",
+        "preparar", "llamar", "comprar", "hacer", "entrenar", "caminar", "correr",
+        "estirar", "ordenar", "limpiar", "trabajar", "avanzar", "terminar",
+        "completar", "practicar", "beber", "tomar", "dormir", "descansar", "ir",
+        "pagar", "cocinar", "dibujar", "disenar", "programar", "codificar"
+    )
+
+    private val conversationalTriggers = listOf(
+        "hola", "buenas", "hey", "holi", "buenos dias", "buenas tardes", "buenas noches",
+        "como estas", "como te va", "que tal", "todo bien", "quien eres",
+        "que puedes hacer", "como funcionas", "ayuda", "gracias", "muchas gracias",
+        "ok", "vale", "listo", "genial", "perfecto", "super", "chevere",
+        "cuentame", "dime un chiste", "chiste", "consejo", "motivacion",
+        "estoy cansado", "estoy cansada", "tengo sueno", "me siento", "abrumado", "abrumada",
+        "que tengo", "mis pendientes", "mi agenda", "cuantos xp", "xp", "nivel", "puntos",
+        "adios", "chao", "hasta luego", "nos vemos"
+    )
+
+    fun hasScheduleIntent(rawTranscript: String): Boolean {
+        val raw = rawTranscript.trim()
+        if (raw.isEmpty()) return false
+        val normalized = stripAccents(raw.lowercase(Locale.ROOT))
+            .replace(Regex("[¿?!¡.,;]"), " ")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+
+        if (normalized.isEmpty()) return false
+
+        // Explicit pure small talk / informational questions without creation verbs
+        val isMetaQuestion = Regex("^(que|como|quien|cual|por que|donde|cuando|cuantos|puedes|sabes)\\b")
+            .containsMatchIn(normalized) &&
+            !Regex("\\b(agendar|crear|programar|anotar|agregar|anadir|recuerdame|recordar)\\b")
+                .containsMatchIn(normalized)
+        if (isMetaQuestion) return false
+
+        if (conversationalTriggers.any { trigger ->
+                normalized == trigger ||
+                    normalized.startsWith("$trigger ") && !containsTimeOrScheduleCue(normalized)
+            }
+        ) {
+            // Still allow if user explicitly follows greeting with a schedule command/time, e.g. "hola agenda meditar a las 8"
+            val hasExplicitScheduleCommand = Regex("\\b(${scheduleCommandVerbs.joinToString("|")})\\b")
+                .containsMatchIn(normalized)
+            if (!hasExplicitScheduleCommand && !hasTimeExpression(raw)) {
+                return false
+            }
+        }
+
+        if (habitTriggers.any { normalized.contains(it) }) return true
+        if (hasTimeExpression(raw)) return true
+        if (Regex("\\b(${scheduleCommandVerbs.joinToString("|")})\\b").containsMatchIn(normalized)) return true
+        if (Regex("\\b(${actionActivityVerbs.joinToString("|")})\\b").containsMatchIn(normalized)) return true
+        if (containsExplicitDateCue(normalized) && normalized.split(" ").size >= 2) return true
+
+        return false
+    }
+
+    fun parseIfScheduleIntent(payload: VoiceParsePayload): VoiceParseResult? {
+        if (!hasScheduleIntent(payload.rawTranscript)) return null
+        return parse(payload)
+    }
+
+    private fun hasTimeExpression(raw: String): Boolean {
+        val rangeRegex = Regex(
+            "(?:de|entre)\\s+(?:las?\\s+)?\\d{1,2}(?::\\d{2})?\\s+(?:a|hasta)\\s+(?:las?\\s+)?\\d{1,2}(?::\\d{2})?",
+            RegexOption.IGNORE_CASE
+        )
+        val singleTimeRegex = Regex(
+            "(?:a\\s+las?|alas)\\s+\\d{1,2}(?::\\d{2})?|\\b\\d{1,2}:\\d{2}\\b",
+            RegexOption.IGNORE_CASE
+        )
+        return rangeRegex.containsMatchIn(raw) || singleTimeRegex.containsMatchIn(raw)
+    }
+
+    private fun containsExplicitDateCue(normalized: String): Boolean {
+        if (normalized.contains("pasado manana")) return true
+        if (Regex("\\b(hoy|manana)\\b").containsMatchIn(normalized)) return true
+        return weekdayMap.keys.any { day -> Regex("\\b$day\\b").containsMatchIn(normalized) }
+    }
+
+    private fun containsTimeOrScheduleCue(normalized: String): Boolean {
+        return habitTriggers.any { normalized.contains(it) } ||
+            containsExplicitDateCue(normalized) ||
+            Regex("\\b(${scheduleCommandVerbs.joinToString("|")}|${actionActivityVerbs.joinToString("|")})\\b")
+                .containsMatchIn(normalized)
+    }
+
     fun parse(payload: VoiceParsePayload): VoiceParseResult {
         val raw = payload.rawTranscript.trim()
         if (raw.isEmpty()) {

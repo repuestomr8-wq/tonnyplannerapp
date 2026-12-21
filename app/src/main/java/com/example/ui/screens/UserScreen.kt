@@ -57,6 +57,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import com.example.ui.components.MoreDotsCircleIcon
 import com.example.ui.components.TonnyAvatarImage
 import com.example.ui.theme.TonnyAmberBright
 import com.example.ui.theme.TonnyBg
@@ -106,11 +107,25 @@ fun UserScreen(
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         item {
-            Text(
-                text = "Perfil y Ajustes",
-                style = MaterialTheme.typography.headlineMedium,
-                color = TonnyTextPrimary
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                MoreDotsCircleIcon(size = 38.dp)
+                Column {
+                    Text(
+                        text = "Perfil y Ajustes",
+                        style = MaterialTheme.typography.headlineMedium,
+                        color = TonnyTextPrimary
+                    )
+                    Text(
+                        text = "Tu cuenta local y preferencias",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = TonnyTextSecondary
+                    )
+                }
+            }
         }
 
         // Profile Card + Auth CTA
@@ -251,7 +266,7 @@ fun UserScreen(
                     SettingToggleRow(
                         icon = Icons.Rounded.AutoAwesome,
                         title = "Avisos de bonus matutino x1.5",
-                        subtitle = "Recordar XP extra antes de las 12:00 PM",
+                        subtitle = "Aplicar XP extra antes de las 12:00",
                         checked = prefs.morningBonusTipsEnabled,
                         onCheckedChange = { onUpdatePreferences(null, null, it) },
                         testTag = "setting_morning_tips_toggle"

@@ -8,6 +8,7 @@ import com.example.data.remote.AntigravityPlannerService
 import com.example.data.remote.AssistantReplyResult
 import com.example.model.ItemType
 import com.example.model.OnboardingAnswers
+import com.example.model.StoredXpStats
 import com.example.model.TaskOrHabit
 import com.example.model.UserProfileState
 import com.example.model.VoiceParsePayload
@@ -17,23 +18,114 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import java.util.UUID
 
+/**
+ * Storage & planner contract behind which local Room/DataStore lives today,
+ * ready to be swapped for a Supabase/remote implementation without touching UI.
+ */
+interface TonnyStorageService {
+    val itemsFlow: Flow<List<TaskOrHabit>>
+    val onboardingFlow: Flow<OnboardingAnswers>
+    val userProfileFlow: Flow<UserProfileState>
+    val focusedMinutesFlow: Flow<Int>
+    val xpStatsFlow: Flow<StoredXpStats>
+
+    suspend fun initializeLocalData(todayIso: String = DateTimeUtils.todayIso())
+    suspend fun resetDailyHabitsIfNewDay(todayIso: String = DateTimeUtils.todayIso()): Boolean
+
+    suspend fun createItem(
+        title: String,
+        type: ItemType,
+        scheduledDate: String,
+        startTime: String?,
+        endTime: String?
+    ): TaskOrHabit
+
+    suspend fun updateItem(item: TaskOrHabit): TaskOrHabit
+
+    suspend fun toggleCompletion(
+        item: TaskOrHabit,
+        morningBonusEnabled: Boolean = true
+    ): ToggleResult
+
+    suspend fun completeItemFromFocus(
+        item: TaskOrHabit,
+        focusedMinutesEarned: Int,
+        morningBonusEnabled: Boolean = true
+    ): ToggleResult
+
+    suspend fun deleteItem(itemId: String)
+
+    suspend fun parseVoiceCommand(rawTranscript: String, referenceDate: String): VoiceParseResult
+
+    suspend fun askAssistant(
+        userText: String,
+        referenceDate: String,
+        use24HourFormat: Boolean
+    ): AssistantReplyResult
+
+    suspend fun saveOnboarding(answers: OnboardingAnswers)
+    suspend fun setOnboardingCompleted(completed: Boolean)
+    suspend fun saveUserProfile(profile: UserProfileState)
+
+    data class ToggleResult(
+        val updatedItem: TaskOrHabit,
+        val multiplierApplied: Double,
+        val wasCompleted: Boolean,
+        val newTotalXp: Int
+    )
+}
+
 class TonnyPlannerRepository(
     private val dao: TaskOrHabitDao,
     private val preferencesStore: UserPreferencesStore,
     private val remoteService: AntigravityPlannerService
-) {
+) : TonnyStorageService {
 
-    val itemsFlow: Flow<List<TaskOrHabit>> = dao.observeAllItems().map { list ->
+    override val itemsFlow: Flow<List<TaskOrHabit>> = dao.observeAllItems().map { list ->
         list.map { it.toDomain() }
     }
 
-    val onboardingFlow: Flow<OnboardingAnswers> = preferencesStore.onboardingFlow
-    val userProfileFlow: Flow<UserProfileState> = preferencesStore.userProfileFlow
-    val focusedMinutesFlow: Flow<Int> = preferencesStore.focusedMinutesFlow
+    override val onboardingFlow: Flow<OnboardingAnswers> = preferencesStore.onboardingFlow
+    override val userProfileFlow: Flow<UserProfileState> = preferencesStore.userProfileFlow
+    override val focusedMinutesFlow: Flow<Int> = preferencesStore.focusedMinutesFlow
+    override val xpStatsFlow: Flow<StoredXpStats> = preferencesStore.xpStatsFlow
 
-    suspend fun ensureSeedDataIfEmpty() {
+    override suspend fun initializeLocalData(todayIso: String) {
+        ensureSeedDataIfEmpty(todayIso)
+        val currentItems = dao.getAllItemsOnce().map { it.toDomain() }
+        val initialXp = currentItems.filter { it.completed }.sumOf { it.xpAwarded }.coerceAtLeast(0)
+        preferencesStore.initializeXpIfNeeded(initialTotalXp = initialXp, todayIso = todayIso)
+        resetDailyHabitsIfNewDay(todayIso)
+    }
+
+    override suspend fun resetDailyHabitsIfNewDay(todayIso: String): Boolean {
+        val xpStats = preferencesStore.getXpStatsOnce()
+        val lastReset = xpStats.lastHabitResetDate
+        if (lastReset.isBlank()) {
+            preferencesStore.setLastHabitResetDate(todayIso)
+            return false
+        }
+        if (lastReset >= todayIso) {
+            return false
+        }
+
+        val currentItems = dao.getAllItemsOnce().map { it.toDomain() }
+        val resetResult = GamificationEngine.prepareDailyHabitReset(currentItems, todayIso)
+        if (resetResult.updatedHabits.isNotEmpty()) {
+            dao.insertAll(resetResult.updatedHabits.map { it.toEntity() })
+        }
+        preferencesStore.recordDailyHabitReset(
+            newResetDate = todayIso,
+            archivedMorningCountDelta = resetResult.archivedMorningCount,
+            archivedBaseCountDelta = resetResult.archivedBaseCount,
+            archivedMorningXpDelta = resetResult.archivedMorningXp,
+            archivedBaseXpDelta = resetResult.archivedBaseXp
+        )
+        return true
+    }
+
+    suspend fun ensureSeedDataIfEmpty(today: String = DateTimeUtils.todayIso()) {
         if (dao.countItems() > 0) return
-        val today = DateTimeUtils.todayIso()
         val yesterday = DateTimeUtils.addDays(today, -1)
         val twoDaysAgo = DateTimeUtils.addDays(today, -2)
         val tomorrow = DateTimeUtils.addDays(today, 1)
@@ -227,7 +319,7 @@ class TonnyPlannerRepository(
         dao.insertAll(seedItems.map { it.toEntity() })
     }
 
-    suspend fun createItem(
+    override suspend fun createItem(
         title: String,
         type: ItemType,
         scheduledDate: String,
@@ -250,16 +342,22 @@ class TonnyPlannerRepository(
         return synced
     }
 
-    suspend fun updateItem(item: TaskOrHabit): TaskOrHabit {
+    override suspend fun updateItem(item: TaskOrHabit): TaskOrHabit {
         val synced = remoteService.syncUpdatedItem(item)
         dao.upsertItem(synced.toEntity())
         return synced
     }
 
-    suspend fun toggleCompletion(item: TaskOrHabit): ToggleResult {
+    override suspend fun toggleCompletion(
+        item: TaskOrHabit,
+        morningBonusEnabled: Boolean
+    ): TonnyStorageService.ToggleResult {
         return if (!item.completed) {
             val isMorning = DateTimeUtils.isCurrentlyMorning()
-            val (xp, multiplier) = GamificationEngine.calculateAwardedXp(isMorning)
+            val (xp, multiplier) = GamificationEngine.calculateAwardedXp(
+                isMorning = isMorning,
+                morningBonusEnabled = morningBonusEnabled
+            )
             val updated = item.copy(
                 completed = true,
                 completedAt = DateTimeUtils.nowIsoTimestamp(),
@@ -267,8 +365,15 @@ class TonnyPlannerRepository(
             )
             val synced = remoteService.syncUpdatedItem(updated)
             dao.upsertItem(synced.toEntity())
-            ToggleResult(updatedItem = synced, multiplierApplied = multiplier, wasCompleted = true)
+            val nextTotalXp = preferencesStore.adjustTotalXp(xp)
+            TonnyStorageService.ToggleResult(
+                updatedItem = synced,
+                multiplierApplied = multiplier,
+                wasCompleted = true,
+                newTotalXp = nextTotalXp
+            )
         } else {
+            val revertedXp = item.xpAwarded.coerceAtLeast(0)
             val updated = item.copy(
                 completed = false,
                 completedAt = null,
@@ -276,30 +381,43 @@ class TonnyPlannerRepository(
             )
             val synced = remoteService.syncUpdatedItem(updated)
             dao.upsertItem(synced.toEntity())
-            ToggleResult(updatedItem = synced, multiplierApplied = DateTimeUtils.currentMultiplier(), wasCompleted = false)
+            val nextTotalXp = preferencesStore.adjustTotalXp(-revertedXp)
+            val fallbackMult = if (morningBonusEnabled) DateTimeUtils.currentMultiplier() else 1.0
+            TonnyStorageService.ToggleResult(
+                updatedItem = synced,
+                multiplierApplied = fallbackMult,
+                wasCompleted = false,
+                newTotalXp = nextTotalXp
+            )
         }
     }
 
-    suspend fun completeItemFromFocus(item: TaskOrHabit, focusedMinutesEarned: Int): ToggleResult {
+    override suspend fun completeItemFromFocus(
+        item: TaskOrHabit,
+        focusedMinutesEarned: Int,
+        morningBonusEnabled: Boolean
+    ): TonnyStorageService.ToggleResult {
         if (focusedMinutesEarned > 0) {
             preferencesStore.addFocusedMinutes(focusedMinutesEarned)
         }
         if (item.completed) {
-            return ToggleResult(
+            val currentTotal = preferencesStore.getXpStatsOnce().totalXp
+            return TonnyStorageService.ToggleResult(
                 updatedItem = item,
                 multiplierApplied = if (item.xpAwarded >= 15) 1.5 else 1.0,
-                wasCompleted = true
+                wasCompleted = true,
+                newTotalXp = currentTotal
             )
         }
-        return toggleCompletion(item)
+        return toggleCompletion(item, morningBonusEnabled)
     }
 
-    suspend fun deleteItem(itemId: String) {
+    override suspend fun deleteItem(itemId: String) {
         remoteService.syncDeletedItem(itemId)
         dao.deleteItemById(itemId)
     }
 
-    suspend fun parseVoiceCommand(rawTranscript: String, referenceDate: String): VoiceParseResult {
+    override suspend fun parseVoiceCommand(rawTranscript: String, referenceDate: String): VoiceParseResult {
         val payload = VoiceParsePayload(
             rawTranscript = rawTranscript,
             referenceDate = referenceDate,
@@ -308,7 +426,7 @@ class TonnyPlannerRepository(
         return remoteService.parseVoiceTranscript(payload)
     }
 
-    suspend fun askAssistant(
+    override suspend fun askAssistant(
         userText: String,
         referenceDate: String,
         use24HourFormat: Boolean
@@ -316,23 +434,17 @@ class TonnyPlannerRepository(
         return remoteService.generateAssistantReply(userText, referenceDate, use24HourFormat)
     }
 
-    suspend fun saveOnboarding(answers: OnboardingAnswers) {
+    override suspend fun saveOnboarding(answers: OnboardingAnswers) {
         val synced = remoteService.syncOnboarding(answers)
         preferencesStore.saveOnboarding(synced)
     }
 
-    suspend fun setOnboardingCompleted(completed: Boolean) {
+    override suspend fun setOnboardingCompleted(completed: Boolean) {
         preferencesStore.setOnboardingCompleted(completed)
     }
 
-    suspend fun saveUserProfile(profile: UserProfileState) {
+    override suspend fun saveUserProfile(profile: UserProfileState) {
         val synced = remoteService.syncUserProfile(profile)
         preferencesStore.saveUserProfile(synced)
     }
-
-    data class ToggleResult(
-        val updatedItem: TaskOrHabit,
-        val multiplierApplied: Double,
-        val wasCompleted: Boolean
-    )
 }

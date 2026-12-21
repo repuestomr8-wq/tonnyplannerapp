@@ -9,9 +9,11 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.model.OnboardingAnswers
+import com.example.model.StoredXpStats
 import com.example.model.UserPreferences
 import com.example.model.UserProfileState
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 
 private val Context.tonnyPrefsDataStore: DataStore<Preferences> by preferencesDataStore(
@@ -36,6 +38,14 @@ class UserPreferencesStore(private val context: Context) {
         val MORNING_BONUS_TIPS = booleanPreferencesKey("morning_bonus_tips")
 
         val FOCUSED_MINUTES_BONUS = intPreferencesKey("focused_minutes_bonus")
+
+        val TOTAL_XP = intPreferencesKey("total_xp")
+        val XP_INITIALIZED = booleanPreferencesKey("xp_initialized")
+        val LAST_HABIT_RESET_DATE = stringPreferencesKey("last_habit_reset_date")
+        val ARCHIVED_MORNING_COMPLETIONS = intPreferencesKey("archived_morning_completions")
+        val ARCHIVED_BASE_COMPLETIONS = intPreferencesKey("archived_base_completions")
+        val ARCHIVED_MORNING_XP = intPreferencesKey("archived_morning_xp")
+        val ARCHIVED_BASE_XP = intPreferencesKey("archived_base_xp")
     }
 
     val onboardingFlow: Flow<OnboardingAnswers> = context.tonnyPrefsDataStore.data.map { prefs ->
@@ -63,6 +73,69 @@ class UserPreferencesStore(private val context: Context) {
 
     val focusedMinutesFlow: Flow<Int> = context.tonnyPrefsDataStore.data.map { prefs ->
         prefs[Keys.FOCUSED_MINUTES_BONUS] ?: 0
+    }
+
+    val xpStatsFlow: Flow<StoredXpStats> = context.tonnyPrefsDataStore.data.map { prefs ->
+        StoredXpStats(
+            totalXp = (prefs[Keys.TOTAL_XP] ?: 0).coerceAtLeast(0),
+            xpInitialized = prefs[Keys.XP_INITIALIZED] ?: false,
+            lastHabitResetDate = prefs[Keys.LAST_HABIT_RESET_DATE].orEmpty(),
+            archivedMorningCompletions = prefs[Keys.ARCHIVED_MORNING_COMPLETIONS] ?: 0,
+            archivedBaseCompletions = prefs[Keys.ARCHIVED_BASE_COMPLETIONS] ?: 0,
+            archivedMorningXp = prefs[Keys.ARCHIVED_MORNING_XP] ?: 0,
+            archivedBaseXp = prefs[Keys.ARCHIVED_BASE_XP] ?: 0
+        )
+    }
+
+    suspend fun getXpStatsOnce(): StoredXpStats = xpStatsFlow.first()
+
+    suspend fun initializeXpIfNeeded(initialTotalXp: Int, todayIso: String) {
+        context.tonnyPrefsDataStore.edit { prefs ->
+            if (prefs[Keys.XP_INITIALIZED] != true) {
+                prefs[Keys.TOTAL_XP] = initialTotalXp.coerceAtLeast(0)
+                prefs[Keys.XP_INITIALIZED] = true
+            }
+            if (prefs[Keys.LAST_HABIT_RESET_DATE].isNullOrBlank()) {
+                prefs[Keys.LAST_HABIT_RESET_DATE] = todayIso
+            }
+        }
+    }
+
+    suspend fun adjustTotalXp(deltaXp: Int): Int {
+        var nextTotal = 0
+        context.tonnyPrefsDataStore.edit { prefs ->
+            val current = prefs[Keys.TOTAL_XP] ?: 0
+            nextTotal = (current + deltaXp).coerceAtLeast(0)
+            prefs[Keys.TOTAL_XP] = nextTotal
+            prefs[Keys.XP_INITIALIZED] = true
+        }
+        return nextTotal
+    }
+
+    suspend fun recordDailyHabitReset(
+        newResetDate: String,
+        archivedMorningCountDelta: Int,
+        archivedBaseCountDelta: Int,
+        archivedMorningXpDelta: Int,
+        archivedBaseXpDelta: Int
+    ) {
+        context.tonnyPrefsDataStore.edit { prefs ->
+            prefs[Keys.LAST_HABIT_RESET_DATE] = newResetDate
+            prefs[Keys.ARCHIVED_MORNING_COMPLETIONS] =
+                (prefs[Keys.ARCHIVED_MORNING_COMPLETIONS] ?: 0) + archivedMorningCountDelta.coerceAtLeast(0)
+            prefs[Keys.ARCHIVED_BASE_COMPLETIONS] =
+                (prefs[Keys.ARCHIVED_BASE_COMPLETIONS] ?: 0) + archivedBaseCountDelta.coerceAtLeast(0)
+            prefs[Keys.ARCHIVED_MORNING_XP] =
+                (prefs[Keys.ARCHIVED_MORNING_XP] ?: 0) + archivedMorningXpDelta.coerceAtLeast(0)
+            prefs[Keys.ARCHIVED_BASE_XP] =
+                (prefs[Keys.ARCHIVED_BASE_XP] ?: 0) + archivedBaseXpDelta.coerceAtLeast(0)
+        }
+    }
+
+    suspend fun setLastHabitResetDate(dateIso: String) {
+        context.tonnyPrefsDataStore.edit { prefs ->
+            prefs[Keys.LAST_HABIT_RESET_DATE] = dateIso
+        }
     }
 
     suspend fun addFocusedMinutes(minutes: Int) {

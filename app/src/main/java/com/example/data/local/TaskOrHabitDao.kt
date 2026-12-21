@@ -11,6 +11,9 @@ interface TaskOrHabitDao {
     @Query("SELECT * FROM planner_items ORDER BY scheduledDate ASC, CASE WHEN startTime IS NULL THEN 1 ELSE 0 END, startTime ASC, id ASC")
     fun observeAllItems(): Flow<List<TaskOrHabitEntity>>
 
+    @Query("SELECT * FROM planner_items")
+    suspend fun getAllItemsOnce(): List<TaskOrHabitEntity>
+
     @Query("SELECT COUNT(*) FROM planner_items")
     suspend fun countItems(): Int
 

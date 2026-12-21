@@ -88,9 +88,19 @@ data class UserPreferences(
 
 data class UserProfileState(
     val isAuthenticated: Boolean = false,
-    val displayName: String = "Invitado",
+    val displayName: String = "Explorador Tonny",
     val email: String = "",
     val preferences: UserPreferences = UserPreferences()
+)
+
+data class StoredXpStats(
+    val totalXp: Int = 0,
+    val xpInitialized: Boolean = false,
+    val lastHabitResetDate: String = "",
+    val archivedMorningCompletions: Int = 0,
+    val archivedBaseCompletions: Int = 0,
+    val archivedMorningXp: Int = 0,
+    val archivedBaseXp: Int = 0
 )
 
 data class GamificationState(

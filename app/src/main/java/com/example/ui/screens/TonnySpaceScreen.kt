@@ -60,6 +60,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
@@ -103,27 +105,32 @@ fun TonnySpaceScreen(
     onComposerTextChanged: (String) -> Unit,
     onListeningChanged: (Boolean) -> Unit,
     onVoiceError: (String?) -> Unit,
+    onFallbackToText: () -> Unit,
     onTtsSupportedChanged: (Boolean) -> Unit,
     onToggleTtsMuted: () -> Unit,
     onSendMessage: (text: String, speakFn: (String) -> Boolean) -> Unit,
     onTtsSpeakingStarted: () -> Unit,
     onTtsSpeakingFinished: () -> Unit,
+    onAudioLevelChanged: (Float) -> Unit,
     onUpdateMessageDraft: (messageId: String, draft: VoiceParseDraftData) -> Unit,
     onConfirmMessageDraft: (messageId: String) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     val assistant = uiState.assistant
+    val use24h = uiState.userProfile.preferences.use24HourFormat
     val listState = rememberLazyListState()
+    val inputFocusRequester = remember { FocusRequester() }
     var showInfoDialog by remember { mutableStateOf(false) }
 
-    // Modular Spanish TTS manager with silent fallback + mouth-sync callbacks
+    // Modular Spanish TTS manager with silent fallback + mouth-sync & Analyser volume hook
     val ttsManager = remember(context) {
         TonnyTtsManager(
             context = context,
             onSpeakingStarted = onTtsSpeakingStarted,
             onSpeakingFinished = onTtsSpeakingFinished,
-            onAvailabilityChanged = onTtsSupportedChanged
+            onAvailabilityChanged = onTtsSupportedChanged,
+            onAudioLevelChanged = onAudioLevelChanged
         )
     }
 
@@ -140,7 +147,11 @@ fun TonnySpaceScreen(
                 onSendMessage(finalText) { reply -> ttsManager.speak(reply) }
             },
             onErrorMessage = { error -> onVoiceError(error) },
-            onListeningChanged = { listening -> onListeningChanged(listening) }
+            onListeningChanged = { listening -> onListeningChanged(listening) },
+            onFallbackToText = {
+                onFallbackToText()
+                runCatching { inputFocusRequester.requestFocus() }
+            }
         )
     }
 
@@ -157,7 +168,9 @@ fun TonnySpaceScreen(
         if (granted) {
             speechHelper.startListening()
         } else {
-            onVoiceError("Micrófono no permitido. Puedes seguir escribiendo con Tonny sin problema.")
+            // Silent fallback to text composer when mic permission is denied
+            onFallbackToText()
+            runCatching { inputFocusRequester.requestFocus() }
         }
     }
 
@@ -330,6 +343,7 @@ fun TonnySpaceScreen(
             items(assistant.messages, key = { it.id }) { message ->
                 AssistantChatRow(
                     message = message,
+                    use24HourFormat = use24h,
                     onUpdateDraft = { updated -> onUpdateMessageDraft(message.id, updated) },
                     onConfirmDraft = { onConfirmMessageDraft(message.id) }
                 )
@@ -366,14 +380,20 @@ fun TonnySpaceScreen(
                                 speechHelper.stopListening()
                             } else {
                                 ttsManager.stop()
-                                val hasPerm = ContextCompat.checkSelfPermission(
-                                    context,
-                                    Manifest.permission.RECORD_AUDIO
-                                ) == PackageManager.PERMISSION_GRANTED
-                                if (hasPerm) {
-                                    speechHelper.startListening()
+                                if (!speechHelper.isAvailable()) {
+                                    // Silent fallback to text input when device speech recognition isn't available
+                                    onFallbackToText()
+                                    runCatching { inputFocusRequester.requestFocus() }
                                 } else {
-                                    permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                                    val hasPerm = ContextCompat.checkSelfPermission(
+                                        context,
+                                        Manifest.permission.RECORD_AUDIO
+                                    ) == PackageManager.PERMISSION_GRANTED
+                                    if (hasPerm) {
+                                        speechHelper.startListening()
+                                    } else {
+                                        permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                                    }
                                 }
                             }
                         },
@@ -415,6 +435,7 @@ fun TonnySpaceScreen(
                             cursorBrush = SolidColor(TonnyCyanBright),
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .focusRequester(inputFocusRequester)
                                 .testTag("voice_transcript_input")
                         )
                     }
@@ -473,6 +494,7 @@ fun TonnySpaceScreen(
 @Composable
 private fun AssistantChatRow(
     message: AssistantMessage,
+    use24HourFormat: Boolean,
     onUpdateDraft: (VoiceParseDraftData) -> Unit,
     onConfirmDraft: () -> Unit
 ) {
@@ -558,10 +580,52 @@ private fun AssistantChatRow(
                         }
                     }
 
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedTextField(
+                            value = draft.startTime,
+                            onValueChange = { if (!message.draftSaved) onUpdateDraft(draft.copy(startTime = it)) },
+                            enabled = !message.draftSaved,
+                            label = { Text("Inicio") },
+                            placeholder = { Text("09:00") },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(10.dp),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedBorderColor = TonnyCyan,
+                                unfocusedBorderColor = TonnyBorder,
+                                focusedTextColor = TonnyTextPrimary,
+                                unfocusedTextColor = TonnyTextPrimary
+                            )
+                        )
+                        OutlinedTextField(
+                            value = draft.endTime,
+                            onValueChange = { if (!message.draftSaved) onUpdateDraft(draft.copy(endTime = it)) },
+                            enabled = !message.draftSaved,
+                            label = { Text("Fin") },
+                            placeholder = { Text("10:00") },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(10.dp),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedBorderColor = TonnyCyan,
+                                unfocusedBorderColor = TonnyBorder,
+                                focusedTextColor = TonnyTextPrimary,
+                                unfocusedTextColor = TonnyTextPrimary
+                            )
+                        )
+                    }
+
+                    val formattedTime = DateTimeUtils.formatTimeRange(
+                        draft.startTime,
+                        draft.endTime,
+                        use24HourFormat
+                    )
                     Text(
-                        text = "${DateTimeUtils.formatReadableDate(draft.scheduledDate)}" +
-                            if (draft.startTime.isNotBlank()) " · ${draft.startTime}" +
-                                (if (draft.endTime.isNotBlank()) " - ${draft.endTime}" else "")
+                        text = DateTimeUtils.formatReadableDate(draft.scheduledDate) +
+                            if (!formattedTime.isNullOrBlank()) " · $formattedTime"
                             else " · Sin hora fija",
                         style = MaterialTheme.typography.bodySmall,
                         color = TonnyTextSecondary

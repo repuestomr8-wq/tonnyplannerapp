@@ -126,9 +126,10 @@ fun TonnyAvatarImage(
 @Composable
 fun LevelXpHeaderCard(
     gamification: GamificationState,
+    morningBonusEnabled: Boolean = true,
     modifier: Modifier = Modifier
 ) {
-    val isMorning = DateTimeUtils.isCurrentlyMorning()
+    val isMorningBonusActive = morningBonusEnabled && DateTimeUtils.isCurrentlyMorning()
     Surface(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(18.dp),
@@ -195,7 +196,7 @@ fun LevelXpHeaderCard(
                                 modifier = Modifier.size(14.dp)
                             )
                             Text(
-                                text = if (isMorning) "x1.5 Mañana" else "+10 Base",
+                                text = if (isMorningBonusActive) "x1.5 Mañana" else "+10 Base",
                                 style = MaterialTheme.typography.labelMedium,
                                 color = TonnyAmberBright
                             )

@@ -8,12 +8,14 @@ import com.example.data.local.UserPreferencesStore
 import com.example.data.remote.MockAntigravityPlannerService
 import com.example.data.repository.GamificationEngine
 import com.example.data.repository.TonnyPlannerRepository
+import com.example.data.repository.TonnyStorageService
 import com.example.model.AssistantMessage
 import com.example.model.AssistantMode
 import com.example.model.GamificationState
 import com.example.model.ItemType
 import com.example.model.OnboardingAnswers
 import com.example.model.ProgressMetrics
+import com.example.model.StoredXpStats
 import com.example.model.TaskOrHabit
 import com.example.model.TonnyState
 import com.example.model.UserProfileState
@@ -104,7 +106,7 @@ data class TonnyPlannerUiState(
 
 class TonnyPlannerViewModel(application: Application) : AndroidViewModel(application) {
 
-    private val repository: TonnyPlannerRepository = TonnyPlannerRepository(
+    private val storageService: TonnyStorageService = TonnyPlannerRepository(
         dao = TonnyDatabase.getInstance(application).taskOrHabitDao(),
         preferencesStore = UserPreferencesStore(application),
         remoteService = MockAntigravityPlannerService()
@@ -119,19 +121,27 @@ class TonnyPlannerViewModel(application: Application) : AndroidViewModel(applica
 
     init {
         viewModelScope.launch {
-            repository.ensureSeedDataIfEmpty()
+            storageService.initializeLocalData(DateTimeUtils.todayIso())
             combine(
-                repository.itemsFlow,
-                repository.onboardingFlow,
-                repository.userProfileFlow,
-                repository.focusedMinutesFlow
-            ) { items, onboarding, profile, extraFocusMinutes ->
-                CombinedSnapshot(items, onboarding, profile, extraFocusMinutes)
+                storageService.itemsFlow,
+                storageService.onboardingFlow,
+                storageService.userProfileFlow,
+                storageService.focusedMinutesFlow,
+                storageService.xpStatsFlow
+            ) { items, onboarding, profile, extraFocusMinutes, xpStats ->
+                CombinedSnapshot(items, onboarding, profile, extraFocusMinutes, xpStats)
             }.collect { snap ->
                 _uiState.update { current ->
-                    val metrics = GamificationEngine.computeMetrics(snap.items, snap.extraFocusMinutes)
+                    val morningBonusEnabled = snap.profile.preferences.morningBonusTipsEnabled
+                    val metrics = GamificationEngine.computeMetrics(
+                        items = snap.items,
+                        extraFocusedMinutes = snap.extraFocusMinutes,
+                        storedXpStats = snap.xpStats
+                    )
                     val refreshedGamification = GamificationEngine.buildGamificationState(
                         items = snap.items,
+                        persistedTotalXp = if (snap.xpStats.xpInitialized) snap.xpStats.totalXp else null,
+                        morningBonusEnabled = morningBonusEnabled,
                         lastMultiplierApplied = current.gamification.lastMultiplierApplied,
                         isFocusActive = current.focusSession != null
                     ).let { computed ->
@@ -182,11 +192,28 @@ class TonnyPlannerViewModel(application: Application) : AndroidViewModel(applica
         }
     }
 
+    fun refreshForCurrentDay() {
+        viewModelScope.launch {
+            val today = DateTimeUtils.todayIso()
+            val didReset = storageService.resetDailyHabitsIfNewDay(today)
+            if (didReset) {
+                _uiState.update {
+                    it.copy(
+                        selectedDate = today,
+                        calendarWeekAnchor = today,
+                        feedbackBanner = "¡Nuevo día! Tus hábitos diarios están listos."
+                    )
+                }
+            }
+        }
+    }
+
     private data class CombinedSnapshot(
         val items: List<TaskOrHabit>,
         val onboarding: OnboardingAnswers,
         val profile: UserProfileState,
-        val extraFocusMinutes: Int
+        val extraFocusMinutes: Int,
+        val xpStats: StoredXpStats
     )
 
     // --- Onboarding (4 reordered steps + editable first-item micro-action) ---
@@ -209,11 +236,11 @@ class TonnyPlannerViewModel(application: Application) : AndroidViewModel(applica
                 discoverySource = discoverySource,
                 completed = true
             )
-            repository.saveOnboarding(answers)
+            storageService.saveOnboarding(answers)
 
             val cleanFirstTitle = firstItemTitle?.trim().orEmpty()
             if (cleanFirstTitle.isNotEmpty()) {
-                repository.createItem(
+                storageService.createItem(
                     title = cleanFirstTitle,
                     type = firstItemType,
                     scheduledDate = DateTimeUtils.todayIso(),
@@ -238,10 +265,17 @@ class TonnyPlannerViewModel(application: Application) : AndroidViewModel(applica
 
     fun skipOnboarding() {
         viewModelScope.launch {
-            repository.setOnboardingCompleted(true)
+            val defaults = OnboardingAnswers(
+                mainGoal = _uiState.value.onboarding.mainGoal.ifBlank { "Organizar tareas" },
+                dailyMinutes = 15,
+                capturePreference = _uiState.value.onboarding.capturePreference.ifBlank { "Mixto tranquilo" },
+                discoverySource = _uiState.value.onboarding.discoverySource,
+                completed = true
+            )
+            storageService.saveOnboarding(defaults)
             _uiState.update {
                 it.copy(
-                    onboarding = it.onboarding.copy(completed = true),
+                    onboarding = defaults,
                     isOnboardingVisible = false
                 )
             }
@@ -263,7 +297,7 @@ class TonnyPlannerViewModel(application: Application) : AndroidViewModel(applica
                 displayName = cleanName,
                 email = cleanEmail
             )
-            repository.saveUserProfile(updated)
+            storageService.saveUserProfile(updated)
             _uiState.update {
                 it.copy(
                     userProfile = updated,
@@ -280,7 +314,7 @@ class TonnyPlannerViewModel(application: Application) : AndroidViewModel(applica
                 displayName = "Explorador Tonny",
                 email = ""
             )
-            repository.saveUserProfile(updated)
+            storageService.saveUserProfile(updated)
             _uiState.update {
                 it.copy(
                     userProfile = updated,
@@ -303,7 +337,7 @@ class TonnyPlannerViewModel(application: Application) : AndroidViewModel(applica
                 morningBonusTipsEnabled = morningBonusTipsEnabled ?: current.preferences.morningBonusTipsEnabled
             )
             val updated = current.copy(preferences = updatedPrefs)
-            repository.saveUserProfile(updated)
+            storageService.saveUserProfile(updated)
             _uiState.update { it.copy(userProfile = updated) }
         }
     }
@@ -389,7 +423,7 @@ class TonnyPlannerViewModel(application: Application) : AndroidViewModel(applica
                     startTime = DateTimeUtils.normalizeTimeHm(startTime),
                     endTime = DateTimeUtils.normalizeTimeHm(endTime)
                 )
-                repository.updateItem(updated)
+                storageService.updateItem(updated)
                 _uiState.update {
                     it.copy(
                         showCreateSheet = false,
@@ -400,7 +434,7 @@ class TonnyPlannerViewModel(application: Application) : AndroidViewModel(applica
                     )
                 }
             } else {
-                repository.createItem(
+                storageService.createItem(
                     title = title,
                     type = type,
                     scheduledDate = scheduledDate,
@@ -422,13 +456,16 @@ class TonnyPlannerViewModel(application: Application) : AndroidViewModel(applica
 
     fun toggleItemCompletion(item: TaskOrHabit) {
         val previousLevel = _uiState.value.gamification.currentLevel
+        val morningBonusEnabled = _uiState.value.userProfile.preferences.morningBonusTipsEnabled
         viewModelScope.launch {
-            val result = repository.toggleCompletion(item)
+            val result = storageService.toggleCompletion(item, morningBonusEnabled)
             val updatedItems = _uiState.value.allItems.map {
                 if (it.id == item.id) result.updatedItem else it
             }
             val nextGamification = GamificationEngine.buildGamificationState(
                 items = updatedItems,
+                persistedTotalXp = result.newTotalXp,
+                morningBonusEnabled = morningBonusEnabled,
                 lastMultiplierApplied = result.multiplierApplied,
                 isFocusActive = _uiState.value.focusSession != null,
                 justCompletedItem = if (result.wasCompleted) result.updatedItem else null,
@@ -456,9 +493,17 @@ class TonnyPlannerViewModel(application: Application) : AndroidViewModel(applica
 
     fun deleteItem(item: TaskOrHabit) {
         viewModelScope.launch {
-            repository.deleteItem(item.id)
-            _uiState.update {
-                it.copy(feedbackBanner = "Elemento eliminado")
+            storageService.deleteItem(item.id)
+            val wasActiveFocus = _uiState.value.focusSession?.task?.id == item.id
+            if (wasActiveFocus) {
+                timerJob?.cancel()
+            }
+            _uiState.update { current ->
+                current.copy(
+                    focusSession = if (wasActiveFocus) null else current.focusSession,
+                    isFocusOverlayOpen = if (wasActiveFocus) false else current.isFocusOverlayOpen,
+                    feedbackBanner = "Elemento eliminado"
+                )
             }
         }
     }
@@ -472,7 +517,7 @@ class TonnyPlannerViewModel(application: Application) : AndroidViewModel(applica
             return
         }
         timerJob?.cancel()
-        val durationMin = 25
+        val durationMin = _uiState.value.onboarding.dailyMinutes.coerceAtLeast(1)
         _uiState.update { current ->
             val updatedGamification = current.gamification.copy(
                 tonnyState = TonnyState.FOCUSED,
@@ -500,6 +545,8 @@ class TonnyPlannerViewModel(application: Application) : AndroidViewModel(applica
         _uiState.update { current ->
             val restored = GamificationEngine.buildGamificationState(
                 items = current.allItems,
+                persistedTotalXp = current.gamification.totalXp,
+                morningBonusEnabled = current.userProfile.preferences.morningBonusTipsEnabled,
                 lastMultiplierApplied = current.gamification.lastMultiplierApplied,
                 isFocusActive = false
             )
@@ -589,15 +636,22 @@ class TonnyPlannerViewModel(application: Application) : AndroidViewModel(applica
     fun completeActiveFocusTask() {
         val session = _uiState.value.focusSession ?: return
         val previousLevel = _uiState.value.gamification.currentLevel
+        val morningBonusEnabled = _uiState.value.userProfile.preferences.morningBonusTipsEnabled
         val elapsedMinutes = ((session.presetMinutes * 60 - session.remainingSeconds) / 60).coerceAtLeast(1)
         timerJob?.cancel()
         viewModelScope.launch {
-            val result = repository.completeItemFromFocus(session.task, focusedMinutesEarned = elapsedMinutes)
+            val result = storageService.completeItemFromFocus(
+                item = session.task,
+                focusedMinutesEarned = elapsedMinutes,
+                morningBonusEnabled = morningBonusEnabled
+            )
             val updatedItems = _uiState.value.allItems.map {
                 if (it.id == session.task.id) result.updatedItem else it
             }
             val nextGamification = GamificationEngine.buildGamificationState(
                 items = updatedItems,
+                persistedTotalXp = result.newTotalXp,
+                morningBonusEnabled = morningBonusEnabled,
                 lastMultiplierApplied = result.multiplierApplied,
                 isFocusActive = false,
                 justCompletedItem = result.updatedItem,
@@ -658,6 +712,17 @@ class TonnyPlannerViewModel(application: Application) : AndroidViewModel(applica
         }
     }
 
+    fun fallbackVoiceToTextSilently() {
+        _uiState.update {
+            it.copy(
+                assistant = it.assistant.copy(
+                    mode = if (it.assistant.mode == AssistantMode.LISTENING) AssistantMode.IDLE else it.assistant.mode,
+                    voiceError = null
+                )
+            )
+        }
+    }
+
     fun setTtsSupported(supported: Boolean) {
         _uiState.update {
             it.copy(assistant = it.assistant.copy(ttsSupported = supported))
@@ -705,7 +770,7 @@ class TonnyPlannerViewModel(application: Application) : AndroidViewModel(applica
         }
 
         viewModelScope.launch {
-            val result = repository.askAssistant(
+            val result = storageService.askAssistant(
                 userText = cleanText,
                 referenceDate = _uiState.value.selectedDate,
                 use24HourFormat = _uiState.value.userProfile.preferences.use24HourFormat
@@ -817,7 +882,7 @@ class TonnyPlannerViewModel(application: Application) : AndroidViewModel(applica
         if (draft.title.isBlank() || message.draftSaved) return
 
         viewModelScope.launch {
-            repository.createItem(
+            storageService.createItem(
                 title = draft.title,
                 type = draft.type,
                 scheduledDate = draft.scheduledDate,

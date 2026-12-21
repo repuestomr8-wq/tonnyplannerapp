@@ -74,8 +74,9 @@ fun CalendarScreen(
     onAddItemAtTime: (String?) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val weekDays = remember(uiState.calendarWeekAnchor) {
-        DateTimeUtils.getWeekDays(uiState.calendarWeekAnchor)
+    val todayIso = DateTimeUtils.todayIso()
+    val weekDays = remember(uiState.calendarWeekAnchor, todayIso) {
+        DateTimeUtils.getWeekDays(uiState.calendarWeekAnchor, todayIso)
     }
 
     val use24h = uiState.userProfile.preferences.use24HourFormat

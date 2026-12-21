@@ -15,34 +15,49 @@ import java.util.UUID
 interface AudioLevelProvider {
     val currentLevel: Float
     fun updateSimulatedSpeaking(isSpeaking: Boolean)
+    fun updateMeasuredRms(normalizedLevel: Float)
+    fun attachAnalyserSession(audioSessionId: Int) {}
+    fun detachAnalyser() {}
 }
 
-class ToggleAudioLevelProvider : AudioLevelProvider {
+class ToggleAudioLevelProvider(
+    private val onLevelChanged: (Float) -> Unit = {}
+) : AudioLevelProvider {
     @Volatile
     override var currentLevel: Float = 0f
         private set
 
     override fun updateSimulatedSpeaking(isSpeaking: Boolean) {
-        currentLevel = if (isSpeaking) 0.8f else 0f
+        val next = if (isSpeaking) 0.8f else 0f
+        currentLevel = next
+        onLevelChanged(next)
+    }
+
+    override fun updateMeasuredRms(normalizedLevel: Float) {
+        val clamped = normalizedLevel.coerceIn(0f, 1f)
+        currentLevel = clamped
+        onLevelChanged(clamped)
     }
 }
 
 /**
  * Safe Spanish TextToSpeech wrapper with silent fallback when TTS is unavailable.
- * Drives open/closed mouth callbacks cleanly tied to active audio playback state.
+ * Drives open/closed mouth callbacks cleanly tied to active audio playback state
+ * and exposes an AudioLevelProvider hook ready for real Visualizer/Analyser volume RMS.
  */
 class TonnyTtsManager(
     context: Context,
     private val onSpeakingStarted: () -> Unit,
     private val onSpeakingFinished: () -> Unit,
-    private val onAvailabilityChanged: (Boolean) -> Unit
+    private val onAvailabilityChanged: (Boolean) -> Unit,
+    onAudioLevelChanged: (Float) -> Unit = {}
 ) {
     private val mainHandler = Handler(Looper.getMainLooper())
     private var tts: TextToSpeech? = null
     private var isReady: Boolean = false
     private var isMuted: Boolean = false
 
-    val audioLevelProvider: AudioLevelProvider = ToggleAudioLevelProvider()
+    val audioLevelProvider: AudioLevelProvider = ToggleAudioLevelProvider(onAudioLevelChanged)
 
     init {
         runCatching {

@@ -3,6 +3,7 @@ package com.example.data.repository
 import com.example.model.GamificationState
 import com.example.model.ItemType
 import com.example.model.ProgressMetrics
+import com.example.model.StoredXpStats
 import com.example.model.TaskOrHabit
 import com.example.model.TonnyState
 import com.example.model.WeeklyActivityPoint
@@ -12,8 +13,8 @@ import kotlin.math.roundToInt
 /**
  * Pure gamification rules (NO streaks, NO streak multipliers):
  * - Base XP = 10
- * - Morning multiplier (< 12:00 local) = 1.5x -> 15 XP
- * - Afternoon/Evening (>= 12:00 local) = 1.0x -> 10 XP
+ * - Morning multiplier (< 12:00 local AND morningBonusEnabled) = 1.5x -> 15 XP
+ * - Afternoon/Evening (>= 12:00 local or morningBonus disabled) = 1.0x -> 10 XP
  * - Level N requires N * 100 XP within level N to reach level N + 1
  */
 object GamificationEngine {
@@ -27,8 +28,20 @@ object GamificationEngine {
         val nextLevelXpRequired: Int
     )
 
-    fun calculateAwardedXp(isMorning: Boolean): Pair<Int, Double> {
-        val multiplier = if (isMorning) MORNING_MULTIPLIER else STANDARD_MULTIPLIER
+    data class DailyHabitResetResult(
+        val updatedHabits: List<TaskOrHabit>,
+        val archivedMorningCount: Int,
+        val archivedBaseCount: Int,
+        val archivedMorningXp: Int,
+        val archivedBaseXp: Int
+    )
+
+    fun calculateAwardedXp(
+        isMorning: Boolean,
+        morningBonusEnabled: Boolean = true
+    ): Pair<Int, Double> {
+        val applyBonus = isMorning && morningBonusEnabled
+        val multiplier = if (applyBonus) MORNING_MULTIPLIER else STANDARD_MULTIPLIER
         val xp = (BASE_XP * multiplier).roundToInt()
         return xp to multiplier
     }
@@ -49,13 +62,16 @@ object GamificationEngine {
 
     fun buildGamificationState(
         items: List<TaskOrHabit>,
-        lastMultiplierApplied: Double = DateTimeUtils.currentMultiplier(),
+        persistedTotalXp: Int? = null,
+        morningBonusEnabled: Boolean = true,
+        lastMultiplierApplied: Double = if (morningBonusEnabled) DateTimeUtils.currentMultiplier() else STANDARD_MULTIPLIER,
         isFocusActive: Boolean = false,
         justCompletedItem: TaskOrHabit? = null,
         justUncheckedItem: Boolean = false,
         previousLevel: Int? = null
     ): GamificationState {
-        val totalXp = items.filter { it.completed }.sumOf { it.xpAwarded }.coerceAtLeast(0)
+        val fallbackTotal = items.filter { it.completed }.sumOf { it.xpAwarded }.coerceAtLeast(0)
+        val totalXp = (persistedTotalXp ?: fallbackTotal).coerceAtLeast(0)
         val progress = computeLevelProgress(totalXp)
 
         val leveledUp = previousLevel != null && progress.level > previousLevel
@@ -78,7 +94,7 @@ object GamificationEngine {
                 justUncheckedItem -> "XP ajustada correctamente. ¡Cuando quieras lo retomamos!"
                 else -> {
                     val remaining = (progress.nextLevelXpRequired - progress.currentLevelXp).coerceAtLeast(0)
-                    if (DateTimeUtils.isCurrentlyMorning()) {
+                    if (morningBonusEnabled && DateTimeUtils.isCurrentlyMorning()) {
                         "¡Antes de las 12:00 PM sumas x1.5 XP! Faltan $remaining XP para Nivel ${progress.level + 1}."
                     } else {
                         "Estás a solo $remaining XP de alcanzar el Nivel ${progress.level + 1}. ¡Tú puedes!"
@@ -98,9 +114,74 @@ object GamificationEngine {
         )
     }
 
+    /**
+     * Resets ONLY habits (ItemType.HABIT) when a new day starts:
+     * completed = false, completedAt = null, xpAwarded = 0.
+     * Tasks (ItemType.TASK) are never reset.
+     */
+    fun prepareDailyHabitReset(
+        items: List<TaskOrHabit>,
+        todayIso: String
+    ): DailyHabitResetResult {
+        val habits = items.filter { it.type == ItemType.HABIT }
+        val existingTodayTitles = habits
+            .filter { it.scheduledDate == todayIso }
+            .map { it.title.trim().lowercase() }
+            .toMutableSet()
+
+        var archivedMorningCount = 0
+        var archivedBaseCount = 0
+        var archivedMorningXp = 0
+        var archivedBaseXp = 0
+        val updatedHabits = mutableListOf<TaskOrHabit>()
+
+        for (habit in habits) {
+            if (habit.completed) {
+                val isMorning = habit.xpAwarded >= 15 || DateTimeUtils.isMorningTimestamp(habit.completedAt)
+                if (isMorning) {
+                    archivedMorningCount += 1
+                    archivedMorningXp += habit.xpAwarded.coerceAtLeast(0)
+                } else {
+                    archivedBaseCount += 1
+                    archivedBaseXp += habit.xpAwarded.coerceAtLeast(0)
+                }
+            }
+
+            val targetDate = if (habit.scheduledDate < todayIso) {
+                val key = habit.title.trim().lowercase()
+                if (existingTodayTitles.add(key)) todayIso else habit.scheduledDate
+            } else {
+                habit.scheduledDate
+            }
+
+            val needsChange = habit.completed ||
+                habit.completedAt != null ||
+                habit.xpAwarded != 0 ||
+                targetDate != habit.scheduledDate
+
+            if (needsChange) {
+                updatedHabits += habit.copy(
+                    scheduledDate = targetDate,
+                    completed = false,
+                    completedAt = null,
+                    xpAwarded = 0
+                )
+            }
+        }
+
+        return DailyHabitResetResult(
+            updatedHabits = updatedHabits,
+            archivedMorningCount = archivedMorningCount,
+            archivedBaseCount = archivedBaseCount,
+            archivedMorningXp = archivedMorningXp,
+            archivedBaseXp = archivedBaseXp
+        )
+    }
+
     fun computeMetrics(
         items: List<TaskOrHabit>,
-        extraFocusedMinutes: Int = 0
+        extraFocusedMinutes: Int = 0,
+        storedXpStats: StoredXpStats? = null
     ): ProgressMetrics {
         val completed = items.filter { it.completed }
         val tasks = items.filter { it.type == ItemType.TASK }
@@ -146,10 +227,10 @@ object GamificationEngine {
             totalTasks = tasks.size,
             completedHabits = habits.count { it.completed },
             totalHabits = habits.size,
-            morningCompletionsCount = morningCompleted.size,
-            baseCompletionsCount = baseCompleted.size,
-            morningXpTotal = morningCompleted.sumOf { it.xpAwarded },
-            baseXpTotal = baseCompleted.sumOf { it.xpAwarded },
+            morningCompletionsCount = morningCompleted.size + (storedXpStats?.archivedMorningCompletions ?: 0),
+            baseCompletionsCount = baseCompleted.size + (storedXpStats?.archivedBaseCompletions ?: 0),
+            morningXpTotal = morningCompleted.sumOf { it.xpAwarded } + (storedXpStats?.archivedMorningXp ?: 0),
+            baseXpTotal = baseCompleted.sumOf { it.xpAwarded } + (storedXpStats?.archivedBaseXp ?: 0),
             focusedMinutesTotal = completedBlockMinutes + extraFocusedMinutes,
             weeklyActivity = weeklyActivity
         )
