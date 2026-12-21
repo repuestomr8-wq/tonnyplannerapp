@@ -1,0 +1,435 @@
+package com.example.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Snackbar
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.VerticalDivider
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigation.NavGraph.Companion.findStartDestination
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.compose.rememberNavController
+import com.example.ui.components.ColorfulBarsChartIcon
+import com.example.ui.components.ColorfulCalendarIcon
+import com.example.ui.components.CreateItemBottomSheet
+import com.example.ui.components.InboxTrayIcon
+import com.example.ui.components.MoreDotsCircleIcon
+import com.example.ui.components.TonnyMiniAvatar
+import com.example.ui.screens.CalendarScreen
+import com.example.ui.screens.FocusModeScreen
+import com.example.ui.screens.OnboardingScreen
+import com.example.ui.screens.ProgressScreen
+import com.example.ui.screens.TodayScreen
+import com.example.ui.screens.TonnySpaceScreen
+import com.example.ui.screens.UserScreen
+import com.example.ui.theme.TonnyBg
+import com.example.ui.theme.TonnyBorder
+import com.example.ui.theme.TonnyCyan
+import com.example.ui.theme.TonnyCyanBright
+import com.example.ui.theme.TonnyEmeraldBright
+import com.example.ui.theme.TonnyNavBarActivePill
+import com.example.ui.theme.TonnyNavBarBg
+import com.example.ui.theme.TonnySurfaceElevated
+import com.example.ui.theme.TonnyTextMuted
+import com.example.ui.theme.TonnyTextPrimary
+import com.example.ui.viewmodel.TonnyPlannerViewModel
+
+object TonnyRoutes {
+    const val TODAY = "today"
+    const val CALENDAR = "calendar"
+    const val TONNY = "tonny"
+    const val PROGRESS = "progress"
+    const val USER = "user"
+}
+
+private data class BottomTab(
+    val route: String,
+    val label: String
+)
+
+private val bottomTabs = listOf(
+    BottomTab(route = TonnyRoutes.TODAY, label = "Bandeja"),
+    BottomTab(route = TonnyRoutes.CALENDAR, label = "Calendario"),
+    BottomTab(route = TonnyRoutes.TONNY, label = "Tonny"),
+    BottomTab(route = TonnyRoutes.PROGRESS, label = "Progreso"),
+    BottomTab(route = TonnyRoutes.USER, label = "Más")
+)
+
+@Composable
+private fun BottomTabIcon(route: String) {
+    when (route) {
+        TonnyRoutes.TODAY -> InboxTrayIcon(size = 24.dp)
+        TonnyRoutes.CALENDAR -> ColorfulCalendarIcon(size = 24.dp)
+        TonnyRoutes.TONNY -> TonnyMiniAvatar(size = 26.dp, withBackgroundCircle = false)
+        TonnyRoutes.PROGRESS -> ColorfulBarsChartIcon(size = 24.dp)
+        else -> MoreDotsCircleIcon(size = 24.dp)
+    }
+}
+
+@Composable
+fun TonnyPlannerApp(
+    viewModel: TonnyPlannerViewModel = viewModel()
+) {
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val navController = rememberNavController()
+    val backStackEntry by navController.currentBackStackEntryAsState()
+    val currentRoute = backStackEntry?.destination?.route ?: TonnyRoutes.TODAY
+    val snackbarHostState = remember { SnackbarHostState() }
+
+    LaunchedEffect(uiState.feedbackBanner) {
+        val msg = uiState.feedbackBanner
+        if (!msg.isNullOrBlank()) {
+            snackbarHostState.showSnackbar(
+                message = msg,
+                duration = SnackbarDuration.Short
+            )
+            viewModel.clearFeedbackBanner()
+        }
+    }
+
+    val navigateToTab: (String) -> Unit = { route ->
+        navController.navigate(route) {
+            popUpTo(navController.graph.findStartDestination().id) {
+                saveState = true
+            }
+            launchSingleTop = true
+            restoreState = true
+        }
+    }
+
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val useNavigationRail = maxWidth >= 700.dp
+        val isFocusOverlayVisible = uiState.focusSession != null && uiState.isFocusOverlayOpen
+        val hideChrome = isFocusOverlayVisible || uiState.isOnboardingVisible
+
+        Scaffold(
+            modifier = Modifier.fillMaxSize(),
+            containerColor = TonnyBg,
+            contentWindowInsets = WindowInsets.statusBars,
+            snackbarHost = {
+                SnackbarHost(hostState = snackbarHostState) { data ->
+                    Snackbar(
+                        snackbarData = data,
+                        containerColor = TonnySurfaceElevated,
+                        contentColor = TonnyTextPrimary,
+                        actionColor = TonnyEmeraldBright
+                    )
+                }
+            },
+            bottomBar = {
+                if (!useNavigationRail && !hideChrome) {
+                    TonnyUnifiedBottomBar(
+                        currentRoute = currentRoute,
+                        onSelectRoute = navigateToTab
+                    )
+                }
+            }
+        ) { innerPadding ->
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+            ) {
+                if (useNavigationRail && !hideChrome) {
+                    TonnyUnifiedNavigationRail(
+                        currentRoute = currentRoute,
+                        onSelectRoute = navigateToTab
+                    )
+                }
+
+                Box(
+                    modifier = Modifier.fillMaxSize(),
+                    contentAlignment = Alignment.TopCenter
+                ) {
+                    NavHost(
+                        navController = navController,
+                        startDestination = TonnyRoutes.TODAY,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .widthIn(max = 760.dp)
+                    ) {
+                        composable(TonnyRoutes.TODAY) {
+                            TodayScreen(
+                                uiState = uiState,
+                                onSelectDate = viewModel::selectDate,
+                                onNavigateToCalendar = { navigateToTab(TonnyRoutes.CALENDAR) },
+                                onNavigateToTonny = { navigateToTab(TonnyRoutes.TONNY) },
+                                onToggleItem = viewModel::toggleItemCompletion,
+                                onEditItem = viewModel::openEditSheet,
+                                onFocusItem = viewModel::openFocusMode,
+                                onCompleteFocusBlock = viewModel::completeActiveFocusTask,
+                                onCancelFocusBlock = viewModel::closeFocusMode,
+                                onDeleteItem = viewModel::deleteItem,
+                                onOpenCreateSheet = { viewModel.openCreateSheet(uiState.selectedDate, null) }
+                            )
+                        }
+                        composable(TonnyRoutes.CALENDAR) {
+                            CalendarScreen(
+                                uiState = uiState,
+                                onSelectDate = viewModel::selectDate,
+                                onShiftWeek = viewModel::shiftCalendarWeek,
+                                onJumpToToday = viewModel::jumpToToday,
+                                onToggleItem = viewModel::toggleItemCompletion,
+                                onEditItem = viewModel::openEditSheet,
+                                onFocusItem = viewModel::openFocusMode,
+                                onDeleteItem = viewModel::deleteItem,
+                                onAddItemAtTime = { startTime -> viewModel.openCreateSheet(uiState.selectedDate, startTime) }
+                            )
+                        }
+                        composable(TonnyRoutes.TONNY) {
+                            TonnySpaceScreen(
+                                uiState = uiState,
+                                onBackClick = { navigateToTab(TonnyRoutes.TODAY) },
+                                onComposerTextChanged = viewModel::updateComposerText,
+                                onListeningChanged = viewModel::setAssistantListening,
+                                onVoiceError = viewModel::setAssistantVoiceError,
+                                onTtsSupportedChanged = viewModel::setTtsSupported,
+                                onToggleTtsMuted = viewModel::toggleTtsMuted,
+                                onSendMessage = viewModel::sendAssistantMessage,
+                                onTtsSpeakingStarted = viewModel::onTtsSpeakingStarted,
+                                onTtsSpeakingFinished = viewModel::onTtsSpeakingFinished,
+                                onUpdateMessageDraft = viewModel::updateMessageDraft,
+                                onConfirmMessageDraft = viewModel::confirmMessageDraft
+                            )
+                        }
+                        composable(TonnyRoutes.PROGRESS) {
+                            ProgressScreen(uiState = uiState)
+                        }
+                        composable(TonnyRoutes.USER) {
+                            UserScreen(
+                                uiState = uiState,
+                                onSignInOrCreateAccount = viewModel::signInOrCreateAccount,
+                                onSignOut = viewModel::signOut,
+                                onUpdatePreferences = viewModel::updateUserPreferences,
+                                onReopenOnboarding = viewModel::reopenOnboarding
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Initial Onboarding Flow (reordered 4 steps + editable first-item micro-action)
+        if (uiState.isOnboardingVisible) {
+            OnboardingScreen(
+                initialAnswers = uiState.onboarding,
+                onComplete = viewModel::completeOnboarding,
+                onSkip = viewModel::skipOnboarding
+            )
+        }
+
+        // Focus Mode Full-Screen Overlay (back minimizes to live inline "Bloque en curso" card)
+        val activeFocus = uiState.focusSession
+        if (activeFocus != null && uiState.isFocusOverlayOpen) {
+            FocusModeScreen(
+                session = activeFocus,
+                onSelectPreset = viewModel::selectFocusPreset,
+                onToggleTimer = viewModel::toggleFocusTimer,
+                onResetTimer = viewModel::resetFocusTimer,
+                onCompleteTask = viewModel::completeActiveFocusTask,
+                onCloseFocus = viewModel::minimizeFocusOverlay
+            )
+        }
+
+        // Manual Create / Edit Bottom Sheet with Start & End Time Range
+        if (uiState.showCreateSheet) {
+            CreateItemBottomSheet(
+                editingItem = uiState.editingItem,
+                initialDate = uiState.createSheetDate,
+                initialStartTime = uiState.createSheetStartTime,
+                initialEndTime = uiState.createSheetEndTime,
+                use24HourFormat = uiState.userProfile.preferences.use24HourFormat,
+                onDismiss = viewModel::dismissCreateSheet,
+                onConfirm = viewModel::saveManualItem
+            )
+        }
+    }
+}
+
+@Composable
+private fun TonnyUnifiedBottomBar(
+    currentRoute: String,
+    onSelectRoute: (String) -> Unit
+) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        color = TonnyNavBarBg,
+        tonalElevation = 0.dp
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            HorizontalDivider(thickness = 1.dp, color = TonnyBorder.copy(alpha = 0.7f))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .windowInsetsPadding(WindowInsets.navigationBars)
+                    .padding(horizontal = 6.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                bottomTabs.forEach { tab ->
+                    val selected = currentRoute == tab.route
+                    val interactionSource = remember { MutableInteractionSource() }
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(16.dp))
+                            .clickable(
+                                interactionSource = interactionSource,
+                                indication = null
+                            ) { onSelectRoute(tab.route) }
+                            .padding(vertical = 2.dp)
+                            .testTag("nav_tab_${tab.route}"),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .height(34.dp)
+                                .width(58.dp)
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(if (selected) TonnyNavBarActivePill else Color.Transparent)
+                                .then(
+                                    if (selected) {
+                                        Modifier.border(
+                                            width = 1.dp,
+                                            color = TonnyCyan.copy(alpha = 0.55f),
+                                            shape = RoundedCornerShape(999.dp)
+                                        )
+                                    } else {
+                                        Modifier
+                                    }
+                                ),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            BottomTabIcon(route = tab.route)
+                        }
+                        Text(
+                            text = tab.label,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 11.sp,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                            ),
+                            color = if (selected) TonnyCyanBright else TonnyTextMuted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TonnyUnifiedNavigationRail(
+    currentRoute: String,
+    onSelectRoute: (String) -> Unit
+) {
+    Row(modifier = Modifier.fillMaxHeight()) {
+        Surface(
+            modifier = Modifier.fillMaxHeight(),
+            color = TonnyNavBarBg
+        ) {
+            Column(
+                modifier = Modifier
+                    .width(84.dp)
+                    .fillMaxHeight()
+                    .windowInsetsPadding(WindowInsets.navigationBars)
+                    .padding(vertical = 16.dp, horizontal = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                bottomTabs.forEach { tab ->
+                    val selected = currentRoute == tab.route
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(16.dp))
+                            .clickable { onSelectRoute(tab.route) }
+                            .padding(vertical = 6.dp)
+                            .testTag("nav_rail_${tab.route}"),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .height(36.dp)
+                                .width(56.dp)
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(if (selected) TonnyNavBarActivePill else Color.Transparent)
+                                .then(
+                                    if (selected) {
+                                        Modifier.border(
+                                            width = 1.dp,
+                                            color = TonnyCyan.copy(alpha = 0.55f),
+                                            shape = RoundedCornerShape(999.dp)
+                                        )
+                                    } else {
+                                        Modifier
+                                    }
+                                ),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            BottomTabIcon(route = tab.route)
+                        }
+                        Text(
+                            text = tab.label,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 11.sp,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                            ),
+                            color = if (selected) TonnyCyanBright else TonnyTextMuted,
+                            maxLines = 1
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.weight(1f))
+            }
+        }
+        VerticalDivider(thickness = 1.dp, color = TonnyBorder.copy(alpha = 0.7f))
+    }
+}
+

@@ -1,0 +1,541 @@
+package com.example.ui.screens
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.CalendarMonth
+import androidx.compose.material.icons.rounded.CenterFocusStrong
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Groups
+import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.PlayCircle
+import androidx.compose.material.icons.rounded.Public
+import androidx.compose.material.icons.rounded.Repeat
+import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.TaskAlt
+import androidx.compose.material.icons.rounded.WbSunny
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import com.example.model.ItemType
+import com.example.model.OnboardingAnswers
+import com.example.model.TonnyState
+import com.example.ui.components.TonnyMiniAvatar
+import com.example.ui.theme.TonnyAmberBright
+import com.example.ui.theme.TonnyBg
+import com.example.ui.theme.TonnyBgGradientTop
+import com.example.ui.theme.TonnyBorder
+import com.example.ui.theme.TonnyCyan
+import com.example.ui.theme.TonnyCyanBright
+import com.example.ui.theme.TonnyCyanSoft
+import com.example.ui.theme.TonnyEmerald
+import com.example.ui.theme.TonnyEmeraldBright
+import com.example.ui.theme.TonnyEmeraldSoft
+import com.example.ui.theme.TonnyPurpleBright
+import com.example.ui.theme.TonnySurface
+import com.example.ui.theme.TonnySurfaceElevated
+import com.example.ui.theme.TonnySurfaceHighlight
+import com.example.ui.theme.TonnyTextMuted
+import com.example.ui.theme.TonnyTextPrimary
+import com.example.ui.theme.TonnyTextSecondary
+
+private data class OnboardingOption(
+    val id: String,
+    val label: String,
+    val tag: String? = null,
+    val icon: ImageVector,
+    val iconTint: Color
+)
+
+/**
+ * Reordered 4-step Onboarding + editable micro-action closing screen:
+ * 1) Objetivo principal
+ * 2) Tiempo diario disponible (sin presiones ni rachas agresivas)
+ * 3) Preferencia de captura o momento base
+ * 4) ¿Cómo conociste Tonny? (final & opcional)
+ * 5) Micro-acción útil: ejemplo editable para crear el primer elemento
+ */
+@Composable
+fun OnboardingScreen(
+    initialAnswers: OnboardingAnswers,
+    onComplete: (
+        mainGoal: String,
+        dailyMinutes: Int,
+        capturePreference: String,
+        discoverySource: String,
+        firstItemTitle: String?,
+        firstItemType: ItemType,
+        firstItemStartTime: String?,
+        firstItemEndTime: String?
+    ) -> Unit,
+    onSkip: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var stepIndex by remember { mutableIntStateOf(0) }
+    var selectedGoal by remember { mutableStateOf(initialAnswers.mainGoal) }
+    var selectedMinutes by remember {
+        mutableStateOf(if (initialAnswers.dailyMinutes > 0) initialAnswers.dailyMinutes.toString() else "15")
+    }
+    var selectedCapture by remember { mutableStateOf(initialAnswers.capturePreference) }
+    var selectedSource by remember { mutableStateOf(initialAnswers.discoverySource) }
+
+    // Editable first-item micro-action fields (initialized when reaching step 4)
+    var firstTitle by remember { mutableStateOf("") }
+    var firstType by remember { mutableStateOf(ItemType.TASK) }
+    var firstStart by remember { mutableStateOf("09:00") }
+    var firstEnd by remember { mutableStateOf("09:30") }
+
+    val seedMicroActionDefaults: () -> Unit = {
+        if (firstTitle.isBlank()) {
+            when (selectedGoal) {
+                "Crear hábitos" -> {
+                    firstTitle = "Respiración consciente 5 min"
+                    firstType = ItemType.HABIT
+                }
+                "Modo Foco" -> {
+                    firstTitle = "Bloque de foco sin distracciones"
+                    firstType = ItemType.TASK
+                }
+                "Planificar por voz" -> {
+                    firstTitle = "Dictar mis 2 prioridades de hoy"
+                    firstType = ItemType.TASK
+                }
+                else -> {
+                    firstTitle = "Revisar mi prioridad principal de hoy"
+                    firstType = ItemType.TASK
+                }
+            }
+            if (selectedCapture == "Mañana x1.5") {
+                firstStart = "08:30"
+                firstEnd = "09:00"
+            }
+        }
+    }
+
+    BackHandler {
+        if (stepIndex > 0) stepIndex -= 1 else onSkip()
+    }
+
+    val totalSteps = 5
+    val progress = (stepIndex + 1).toFloat() / totalSteps.toFloat()
+
+    val questionText = when (stepIndex) {
+        0 -> "¿Qué te gustaría lograr primero con Tonny?"
+        1 -> "¿Cuánto tiempo diario se siente cómodo para ti? Sin presiones ni rachas."
+        2 -> "¿Cómo prefieres capturar y organizar tu día?"
+        3 -> "¿Cómo conociste Tonny? (Opcional)"
+        else -> "¡Listo! Empecemos con tu primer elemento editable:"
+    }
+
+    val options = remember(stepIndex) {
+        when (stepIndex) {
+            0 -> listOf(
+                OnboardingOption("Organizar tareas", "Organizar mis tareas con calma", null, Icons.Rounded.TaskAlt, TonnyCyanBright),
+                OnboardingOption("Crear hábitos", "Construir hábitos diarios realistas", null, Icons.Rounded.Repeat, TonnyEmeraldBright),
+                OnboardingOption("Modo Foco", "Avanzar en bloques de foco", null, Icons.Rounded.CenterFocusStrong, TonnyPurpleBright),
+                OnboardingOption("Planificar por voz", "Dictar pendientes rápido a Tonny", null, Icons.Rounded.Mic, TonnyAmberBright)
+            )
+            1 -> listOf(
+                OnboardingOption("5", "5 min / día", "Suave", Icons.Rounded.Schedule, TonnyEmeraldBright),
+                OnboardingOption("10", "10 min / día", "Equilibrado", Icons.Rounded.Schedule, TonnyCyanBright),
+                OnboardingOption("15", "15 min / día", "Enfocado", Icons.Rounded.Bolt, TonnyAmberBright),
+                OnboardingOption("25", "25 min / día", "Profundo", Icons.Rounded.AutoAwesome, TonnyPurpleBright)
+            )
+            2 -> listOf(
+                OnboardingOption("Mañana x1.5", "Aprovechar la mañana (bonus x1.5)", null, Icons.Rounded.WbSunny, TonnyAmberBright),
+                OnboardingOption("Voz con Tonny", "Hablar con Tonny en modo llamada", null, Icons.Rounded.Mic, TonnyCyanBright),
+                OnboardingOption("Calendario visual", "Ver mi día en línea de tiempo", null, Icons.Rounded.CalendarMonth, TonnyEmeraldBright),
+                OnboardingOption("Mixto tranquilo", "Combinar voz y bandeja a mi ritmo", null, Icons.Rounded.AutoAwesome, TonnyPurpleBright)
+            )
+            else -> listOf(
+                OnboardingOption("TikTok", "TikTok", null, Icons.Rounded.PlayCircle, TonnyCyanBright),
+                OnboardingOption("YouTube", "YouTube", null, Icons.Rounded.PlayCircle, TonnyAmberBright),
+                OnboardingOption("Google", "Búsqueda en Google", null, Icons.Rounded.Search, TonnyEmeraldBright),
+                OnboardingOption("Redes sociales", "Instagram / Facebook", null, Icons.Rounded.Share, TonnyPurpleBright),
+                OnboardingOption("Amigos/Familia", "Amigos o familia", null, Icons.Rounded.Groups, TonnyAmberBright),
+                OnboardingOption("Blog/Comunidad", "Artículo o comunidad", null, Icons.Rounded.Public, TonnyTextSecondary)
+            )
+        }
+    }
+
+    val currentSelection = when (stepIndex) {
+        0 -> selectedGoal
+        1 -> selectedMinutes
+        2 -> selectedCapture
+        3 -> selectedSource
+        else -> firstTitle
+    }
+
+    val isContinueEnabled = when (stepIndex) {
+        3 -> true // Optional discovery source!
+        4 -> true // Can save edited item or enter straight away
+        else -> currentSelection.isNotBlank()
+    }
+
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .background(
+                Brush.verticalGradient(listOf(TonnyBgGradientTop, TonnyBg, TonnyBg))
+            )
+            .systemBarsPadding()
+            .padding(horizontal = 18.dp, vertical = 12.dp)
+            .testTag("onboarding_screen"),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        // Top Progress Header matching oceanic theme
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            IconButton(
+                onClick = { if (stepIndex > 0) stepIndex -= 1 else onSkip() },
+                modifier = Modifier
+                    .testTag("onboarding_back_button")
+                    .minimumInteractiveComponentSize()
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                    contentDescription = "Atrás",
+                    tint = TonnyTextSecondary
+                )
+            }
+
+            LinearProgressIndicator(
+                progress = { progress },
+                modifier = Modifier
+                    .weight(1f)
+                    .height(10.dp)
+                    .clip(RoundedCornerShape(999.dp)),
+                color = TonnyCyan,
+                trackColor = TonnySurfaceHighlight,
+                strokeCap = StrokeCap.Round
+            )
+
+            TextButton(
+                onClick = {
+                    if (stepIndex == 3) {
+                        seedMicroActionDefaults()
+                        stepIndex = 4
+                    } else {
+                        onSkip()
+                    }
+                },
+                modifier = Modifier.testTag("onboarding_skip_button")
+            ) {
+                Text(
+                    text = if (stepIndex == 3) "Saltar" else "Omitir",
+                    color = TonnyTextMuted
+                )
+            }
+        }
+
+        // Tonny avatar + speech bubble matching dark oceanic surfaces
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            TonnyMiniAvatar(
+                state = if (stepIndex == 4) TonnyState.HAPPY else TonnyState.FOCUSED,
+                size = 76.dp
+            )
+
+            Surface(
+                modifier = Modifier.weight(1f),
+                shape = RoundedCornerShape(
+                    topStart = 18.dp,
+                    topEnd = 18.dp,
+                    bottomEnd = 18.dp,
+                    bottomStart = 6.dp
+                ),
+                color = TonnySurface,
+                border = BorderStroke(1.dp, TonnyBorder)
+            ) {
+                Text(
+                    text = questionText,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = TonnyTextPrimary,
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 14.dp)
+                )
+            }
+        }
+
+        if (stepIndex < 4) {
+            LazyColumn(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                items(options, key = { it.id }) { option ->
+                    val isSelected = currentSelection == option.id
+                    Surface(
+                        onClick = {
+                            when (stepIndex) {
+                                0 -> selectedGoal = option.id
+                                1 -> selectedMinutes = option.id
+                                2 -> selectedCapture = option.id
+                                3 -> selectedSource = if (selectedSource == option.id) "" else option.id
+                            }
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("onboarding_option_${option.id}"),
+                        shape = RoundedCornerShape(16.dp),
+                        color = if (isSelected) TonnyCyanSoft else TonnySurface,
+                        border = BorderStroke(
+                            width = if (isSelected) 1.5.dp else 1.dp,
+                            color = if (isSelected) TonnyCyan else TonnyBorder
+                        )
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 15.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(36.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(TonnySurfaceElevated),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = option.icon,
+                                    contentDescription = null,
+                                    tint = if (isSelected) TonnyCyanBright else option.iconTint,
+                                    modifier = Modifier.size(19.dp)
+                                )
+                            }
+
+                            Text(
+                                text = option.label,
+                                style = MaterialTheme.typography.titleSmall,
+                                color = if (isSelected) TonnyCyanBright else TonnyTextPrimary,
+                                modifier = Modifier.weight(1f)
+                            )
+
+                            if (option.tag != null) {
+                                Text(
+                                    text = option.tag,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = if (isSelected) TonnyCyanBright else TonnyTextMuted
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        } else {
+            // Final Step: Useful editable micro-action card
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(20.dp),
+                    color = TonnySurface,
+                    border = BorderStroke(1.dp, TonnyEmerald.copy(alpha = 0.45f))
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(Icons.Rounded.AutoAwesome, null, tint = TonnyAmberBright, modifier = Modifier.size(18.dp))
+                            Text(
+                                text = "Tu primer elemento de hoy (editable)",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = TonnyTextPrimary
+                            )
+                        }
+
+                        OutlinedTextField(
+                            value = firstTitle,
+                            onValueChange = { firstTitle = it },
+                            label = { Text("Título") },
+                            singleLine = true,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("onboarding_first_item_title"),
+                            shape = RoundedCornerShape(12.dp),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedBorderColor = TonnyCyan,
+                                unfocusedBorderColor = TonnyBorder,
+                                focusedTextColor = TonnyTextPrimary,
+                                unfocusedTextColor = TonnyTextPrimary
+                            )
+                        )
+
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            ItemType.entries.forEach { type ->
+                                FilterChip(
+                                    selected = firstType == type,
+                                    onClick = { firstType = type },
+                                    label = { Text(type.displayLabel) },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = if (type == ItemType.HABIT) TonnyEmeraldSoft else TonnyCyanSoft,
+                                        selectedLabelColor = if (type == ItemType.HABIT) TonnyEmeraldBright else TonnyCyanBright
+                                    )
+                                )
+                            }
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            OutlinedTextField(
+                                value = firstStart,
+                                onValueChange = { firstStart = it },
+                                label = { Text("Inicio") },
+                                singleLine = true,
+                                modifier = Modifier.weight(1f),
+                                shape = RoundedCornerShape(12.dp),
+                                colors = OutlinedTextFieldDefaults.colors(
+                                    focusedBorderColor = TonnyCyan,
+                                    unfocusedBorderColor = TonnyBorder,
+                                    focusedTextColor = TonnyTextPrimary,
+                                    unfocusedTextColor = TonnyTextPrimary
+                                )
+                            )
+                            OutlinedTextField(
+                                value = firstEnd,
+                                onValueChange = { firstEnd = it },
+                                label = { Text("Fin") },
+                                singleLine = true,
+                                modifier = Modifier.weight(1f),
+                                shape = RoundedCornerShape(12.dp),
+                                colors = OutlinedTextFieldDefaults.colors(
+                                    focusedBorderColor = TonnyCyan,
+                                    unfocusedBorderColor = TonnyBorder,
+                                    focusedTextColor = TonnyTextPrimary,
+                                    unfocusedTextColor = TonnyTextPrimary
+                                )
+                            )
+                        }
+                    }
+                }
+
+                Text(
+                    text = "Tip: si completas antes de las 12:00 PM sumas bonus matutino x1.5 XP.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TonnyTextSecondary,
+                    modifier = Modifier.padding(horizontal = 4.dp)
+                )
+            }
+        }
+
+        // Bottom CTA
+        Button(
+            onClick = {
+                when {
+                    stepIndex == 2 -> {
+                        stepIndex = 3
+                    }
+                    stepIndex == 3 -> {
+                        seedMicroActionDefaults()
+                        stepIndex = 4
+                    }
+                    stepIndex == 4 -> {
+                        onComplete(
+                            selectedGoal.ifBlank { "Organizar tareas" },
+                            selectedMinutes.toIntOrNull() ?: 15,
+                            selectedCapture.ifBlank { "Mixto tranquilo" },
+                            selectedSource,
+                            firstTitle.takeIf { it.isNotBlank() },
+                            firstType,
+                            firstStart.takeIf { it.isNotBlank() },
+                            firstEnd.takeIf { it.isNotBlank() }
+                        )
+                    }
+                    else -> stepIndex += 1
+                }
+            },
+            enabled = isContinueEnabled,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(54.dp)
+                .testTag("onboarding_continue_button"),
+            shape = RoundedCornerShape(16.dp),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = if (stepIndex == 4) TonnyEmerald else TonnyCyan,
+                contentColor = if (stepIndex == 4) Color(0xFF062112) else Color.White,
+                disabledContainerColor = TonnySurfaceHighlight,
+                disabledContentColor = TonnyTextMuted
+            )
+        ) {
+            if (stepIndex == 4) {
+                Icon(Icons.Rounded.CheckCircle, null, modifier = Modifier.size(19.dp))
+                Spacer(modifier = Modifier.width(6.dp))
+            }
+            Text(
+                text = when (stepIndex) {
+                    3 -> if (selectedSource.isBlank()) "SALTAR Y CONTINUAR" else "CONTINUAR"
+                    4 -> "GUARDAR Y EMPEZAR"
+                    else -> "CONTINUAR"
+                },
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.Bold
+            )
+        }
+    }
+}
