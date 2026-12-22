@@ -49,6 +49,8 @@ private fun rememberOptionalDrawableRes(name: String): Int {
         context.resources.getIdentifier(name, "drawable", context.packageName)
     }
 }
+// Ensure drawable fallbacks: if resource not found, returns 0 safely
+// Code already checks activeMouthRes != 0 / eyesBlinkRes != 0 before usage
 
 /**
  * Layered animated Tonny character for Onboarding:
