@@ -300,7 +300,7 @@ fun OnboardingScreen(
             .fillMaxSize()
             .testTag("onboarding_screen")
     ) {
-        val tonnySize = if (maxHeight < 680.dp) 128.dp else 164.dp
+        val tonnySize = if (maxHeight < 680.dp) 150.dp else 195.dp
 
         // Back layer: Scenic forest image with blur applied ONLY to the background
         Image(
@@ -397,7 +397,9 @@ fun OnboardingScreen(
             AnimatedContent(
                 targetState = stepIndex,
                 transitionSpec = {
-                    fadeIn(animationSpec = tween(220)) togetherWith fadeOut(animationSpec = tween(160))
+                    slideInHorizontally(animationSpec = tween(280)) togetherWith fadeIn(animationSpec = tween(280))
+                } togetherWith {
+                    slideOutHorizontally(animationSpec = tween(280)) togetherWith fadeOut(animationSpec = tween(160))
                 },
                 label = "onboarding_question_transition",
                 modifier = Modifier

@@ -491,6 +491,82 @@ class TonnyPlannerViewModel(application: Application) : AndroidViewModel(applica
         }
     }
 
+    fun duplicateItem(item: TaskOrHabit) {
+        val previousLevel = _uiState.value.gamification.currentLevel
+        val morningBonusEnabled = _uiState.value.userProfile.preferences.morningBonusTipsEnabled
+        viewModelScope.launch {
+            val newTitle = "Copia de ${item.title}"
+            val newItem = item.copy(
+                id = UUID.randomUUID().toString(),
+                title = newTitle.trim(),
+                // Mantener la fecha y hora originales
+                scheduledDate = item.scheduledDate,
+                startTime = item.startTime,
+                endTime = item.endTime
+            )
+            storageService.createItem(
+                title = newTitle,
+                type = newItem.type,
+                scheduledDate = newItem.scheduledDate,
+                startTime = newItem.startTime,
+                endTime = newItem.endTime
+            )
+            val updatedItems = _uiState.value.allItems + newItem
+            val nextGamification = GamificationEngine.buildGamificationState(
+                items = updatedItems,
+                persistedTotalXp = _uiState.value.gamification.totalXp + newItem.xpAwarded,
+                morningBonusEnabled = morningBonusEnabled,
+                lastMultiplierApplied = _uiState.value.gamification.lastMultiplierApplied,
+                isFocusActive = _uiState.value.focusSession != null
+            )
+            _uiState.update {
+                it.copy(
+                    allItems = updatedItems,
+                    gamification = nextGamification,
+                    feedbackBanner = "Tarea duplicada: $newTitle"
+                )
+            }
+        }
+    }
+
+    fun finishItem(item: TaskOrHabit) {
+        val previousLevel = _uiState.value.gamification.currentLevel
+        val morningBonusEnabled = _uiState.value.userProfile.preferences.morningBonusTipsEnabled
+        viewModelScope.launch {
+            // Marcar como completada usando la misma lógica que toggleItemCompletion
+            val result = storageService.toggleCompletion(item, morningBonusEnabled)
+            val updatedItems = _uiState.value.allItems.map {
+                if (it.id == item.id) result.updatedItem else it
+            }
+            val nextGamification = GamificationEngine.buildGamificationState(
+                items = updatedItems,
+                persistedTotalXp = result.newTotalXp,
+                morningBonusEnabled = morningBonusEnabled,
+                lastMultiplierApplied = result.multiplierApplied,
+                isFocusActive = _uiState.value.focusSession != null,
+                justCompletedItem = if (result.wasCompleted) result.updatedItem else null,
+                justUncheckedItem = !result.wasCompleted,
+                previousLevel = if (result.wasCompleted) previousLevel else null
+            )
+            val banner = when {
+                nextGamification.tonnyState == TonnyState.LEVEL_UP ->
+                    "¡Nivel ${nextGamification.currentLevel} desbloqueado! (+${result.updatedItem.xpAwarded} XP)"
+                result.wasCompleted && result.multiplierApplied > 1.0 ->
+                    "+${result.updatedItem.xpAwarded} XP (Bonus matutino x1.5)"
+                result.wasCompleted ->
+                    "+${result.updatedItem.xpAwarded} XP ganados"
+                else ->
+                    "Completado revertido (-${item.xpAwarded} XP)"
+            }
+            _uiState.update {
+                it.copy(
+                    gamification = nextGamification,
+                    feedbackBanner = banner
+                )
+            }
+        }
+    }
+
     fun deleteItem(item: TaskOrHabit) {
         viewModelScope.launch {
             storageService.deleteItem(item.id)

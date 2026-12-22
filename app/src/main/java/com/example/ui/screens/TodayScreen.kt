@@ -55,11 +55,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.model.TaskOrHabit
 import com.example.model.TonnyState
-import com.example.ui.components.ColorfulCalendarIcon
 import com.example.ui.components.HorizontalDateStrip
-import com.example.ui.components.InboxTrayIcon
 import com.example.ui.components.LevelXpHeaderCard
 import com.example.ui.components.PlannerItemCard
+import com.example.ui.components.SuggestedFocusBlockCard
 import com.example.ui.components.TonnyAvatarImage
 import com.example.ui.theme.TonnyAmberBright
 import com.example.ui.theme.TonnyBg
@@ -70,6 +69,8 @@ import com.example.ui.theme.TonnyCyanBright
 import com.example.ui.theme.TonnyEmerald
 import com.example.ui.theme.TonnyEmeraldBright
 import com.example.ui.theme.TonnyEmeraldSoft
+import com.example.ui.theme.TonnyCyanSoft
+import com.example.ui.theme.TonnyPurpleBright
 import com.example.ui.theme.TonnySurface
 import com.example.ui.theme.TonnySurfaceElevated
 import com.example.ui.theme.TonnySurfaceHighlight
@@ -124,15 +125,17 @@ fun TodayScreen(
             ),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            // Header with Inbox tray icon
+            // Header: Título, fecha y badge nivel/XP compacto
             item {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    InboxTrayIcon(size = 40.dp)
-                    Column {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
                         Text(
                             text = "Bandeja de entrada",
                             style = MaterialTheme.typography.headlineMedium,
@@ -144,6 +147,10 @@ fun TodayScreen(
                             color = TonnyTextSecondary
                         )
                     }
+                    LevelXpHeaderCard(
+                        gamification = uiState.gamification,
+                        morningBonusEnabled = morningBonusEnabled
+                    )
                 }
             }
 
@@ -155,75 +162,13 @@ fun TodayScreen(
                 )
             }
 
-            // Month & horizontal date strip card with green "Hoy >" link to Calendar
+            // Semana: tira horizontal de días con día activo resaltado y puntos pequeños debajo
             item {
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(18.dp),
-                    color = TonnySurface,
-                    border = BorderStroke(1.dp, TonnyBorder)
-                ) {
-                    Column(
-                        modifier = Modifier.padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                ColorfulCalendarIcon(size = 22.dp)
-                                Text(
-                                    text = DateTimeUtils.formatMonthYear(uiState.selectedDate),
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = TonnyTextPrimary
-                                )
-                            }
-
-                            Surface(
-                                onClick = onNavigateToCalendar,
-                                modifier = Modifier.testTag("selected_date_hoy_calendar_link"),
-                                shape = RoundedCornerShape(999.dp),
-                                color = TonnyEmeraldSoft,
-                                border = BorderStroke(1.dp, TonnyEmerald.copy(alpha = 0.55f))
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.CalendarMonth,
-                                        contentDescription = null,
-                                        tint = TonnyEmeraldBright,
-                                        modifier = Modifier.size(14.dp)
-                                    )
-                                    Text(
-                                        text = "Hoy",
-                                        style = MaterialTheme.typography.labelLarge,
-                                        color = TonnyEmeraldBright
-                                    )
-                                    Icon(
-                                        imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                                        contentDescription = "Ir a Calendario",
-                                        tint = TonnyEmeraldBright,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                }
-                            }
-                        }
-
-                        HorizontalDateStrip(
-                            days = dateStrip,
-                            selectedDate = uiState.selectedDate,
-                            onSelectDate = onSelectDate
-                        )
-                    }
-                }
+                HorizontalDateStrip(
+                    days = dateStrip,
+                    selectedDate = uiState.selectedDate,
+                    onSelectDate = onSelectDate
+                )
             }
 
             // "Bloque en curso" active focus card (or ready-to-start block card)

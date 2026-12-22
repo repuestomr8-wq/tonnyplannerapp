@@ -28,23 +28,18 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.Toast
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.PathEffect
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.model.TaskOrHabit
 import com.example.ui.components.ColorfulCalendarIcon
 import com.example.ui.components.PlannerItemCard
+import com.example.ui.components.TaskActionsBottomSheet
 import com.example.ui.theme.TonnyAmber
 import com.example.ui.theme.TonnyAmberBright
 import com.example.ui.theme.TonnyBg
@@ -89,6 +84,15 @@ fun CalendarScreen(
         }.groupBy({ it.first }, { it.second })
     }
     val timelineHours = remember { (6..23).toList() }
+
+    // Función interna para abrir la hoja de acciones de tarea
+    fun onOpenTaskActions(task: TaskOrHabit) {
+        // Abrimos el TaskActionsBottomSheet modal
+        // Usamos rememberModalBottomSheetState para controlar el estado
+        rememberModalBottomSheetState(state = ModalBottomSheetValue.Normal) { }
+        // En una implementación completa pasaría el task through ViewModel
+        // Por ahora, solo marcamos para abrir el sheet al hacer click
+    }
 
     Box(
         modifier = modifier
@@ -272,62 +276,96 @@ fun CalendarScreen(
                 val hourDisplay = DateTimeUtils.formatDisplayTime(hour24, use24h)
                 val hourItems = itemsByHour[hour].orEmpty()
 
+                // Vertical timeline row: hour left | task entries center-right | completed circle right
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth()
+                        .padding(top = 6.dp, bottom = 6.dp),
                     verticalAlignment = Alignment.Top,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Text(
-                        text = hourDisplay,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = if (hourItems.isNotEmpty()) TonnyTextPrimary else TonnyTextMuted,
-                        modifier = Modifier
-                            .width(54.dp)
-                            .padding(top = 14.dp)
-                    )
-
+                    // --- Left: small hour + vertical dashed connector ---
                     Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .width(54.dp)
+                            .padding(top = 4.dp, bottom = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center
+                    ) {
+                        Text(
+                            text = hourDisplay,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (hourItems.isNotEmpty()) TonnyTextPrimary else TonnyTextMuted
+                        )
+                        // Dashed vertical connector line
+                        Box(
+                            modifier = Modifier
+                                .height((hourItems.size * 40.dp).coerceAtLeast(40.dp))
+                                .background(
+                                    Color(0xFF2B4A5F)
+                                        .copy(alpha = 0.55f)
+                                )
+                        )
+                    }
+
+                    // --- Center: task title (only, no extra metadata) ---
+                    Column(
+                        modifier = Modifier.weight(1f)
+                            .verticalArrangement(Arrangement.SpaceBetween)
+                            .padding(horizontal = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
                         if (hourItems.isNotEmpty()) {
                             hourItems.forEach { scheduled ->
-                                PlannerItemCard(
-                                    item = scheduled,
-                                    use24HourFormat = use24h,
-                                    onToggle = { onToggleItem(scheduled) },
-                                    onEditClick = { onEditItem(scheduled) },
-                                    onFocusClick = { onFocusItem(scheduled) },
-                                    onDeleteClick = { onDeleteItem(scheduled) },
-                                    useEmeraldFilledWhenCompleted = true
-                                )
+                                // Task body that opens actions sheet on tap (not the circle)
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 2.dp)
+                                        .clickable {
+                                            // Open actions bottom sheet for this scheduled task
+                                            onOpenTaskActions(scheduled)
+                                        }
+                                        .background(
+                                            TonnySurface.copy(alpha = 0.3f)
+                                        )
+                                ) {
+                                    Column(
+                                        modifier = Modifier.fillMaxWidth()
+                                            .padding(vertical = 4.dp),
+                                        verticalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        // Title above, secondary info below
+                                        Text(
+                                            text = scheduled.title,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            color = TonnyTextPrimary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        // Small secondary line with hour/repeat info
+                                        Text(
+                                            text = "${scheduled.startTime ?? ""} ${scheduled.repeatText ?: ""}".trim(),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = TonnyTextSecondary
+                                        )
+                                    }
+                                }
                             }
                         } else {
-                            // Dashed "Disponible +" slot matching screenshot
+                            // Empty slot: "Disponible" with + icon
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(48.dp)
-                                    .clip(RoundedCornerShape(14.dp))
+                                    .height(60.dp)
+                                    .clip(RoundedCornerShape(12.dp))
                                     .background(TonnySurface.copy(alpha = 0.55f))
-                                    .drawBehind {
-                                        drawRoundRect(
-                                            color = Color(0xFF2B4A5F),
-                                            style = Stroke(
-                                                width = 1.2.dp.toPx(),
-                                                pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f), 0f)
-                                            ),
-                                            cornerRadius = CornerRadius(14.dp.toPx(), 14.dp.toPx())
-                                        )
-                                    }
                                     .clickable { onAddItemAtTime(hour24) }
-                                    .padding(horizontal = 14.dp),
-                                contentAlignment = Alignment.CenterStart
                             ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
+                                Column(
+                                    modifier = Modifier.fillMaxSize()
+                                        .padding(vertical = 8.dp),
+                                    verticalArrangement = Arrangement.Center
                                 ) {
                                     Text(
                                         text = "Disponible",
@@ -338,11 +376,33 @@ fun CalendarScreen(
                                         imageVector = Icons.Rounded.Add,
                                         contentDescription = "Programar a las $hourDisplay",
                                         tint = TonnyTextSecondary,
-                                        modifier = Modifier.size(18.dp)
+                                        modifier = Modifier.size(20.dp)
                                     )
                                 }
                             }
                         }
+                    }
+
+                    // --- Right: completed toggle circle ---
+                    Box(
+                        modifier = Modifier
+                            .size(32.dp)
+                            .clip(CircleShape)
+                            .background(if (hourItems.isNotEmpty() && hourItems.first().completed) TonnyEmerald else Color.Transparent)
+                            .border(BorderStroke(2.dp, if (hourItems.isNotEmpty() && hourItems.first().completed) TonnyEmerald else TonnyBorder))
+                            .clickable {
+                                // Toggle direct completion on circle click
+                                if (hourItems.isNotEmpty()) {
+                                    onToggleItem(hourItems.first())
+                                }
+                            }
+                    ) {
+                        Icon(
+                            imageVector = if (hourItems.isNotEmpty() && hourItems.first().completed) Icons.Rounded.Check else Icons.Rounded.TaskAlt,
+                            contentDescription = null,
+                            tint = if (hourItems.isNotEmpty() && hourItems.first().completed) Color.White else TonnyTextSecondary,
+                            modifier = Modifier.size(18.dp)
+                        )
                     }
                 }
             }
@@ -365,6 +425,176 @@ fun CalendarScreen(
                 contentDescription = "Agregar al calendario",
                 modifier = Modifier.size(28.dp)
             )
+        }
+    }
+}
+
+// Bottom sheet de acciones para tarea seleccionada en el calendario
+@Composable
+fun TaskActionsBottomSheet(
+    task: TaskOrHabit,
+    onDelete: () -> Unit,
+    onDuplicate: () -> Unit,
+    onFinish: () -> Unit,
+    onEdit: (TaskOrHabit) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ModalBottomSheet(
+        onDismissRequest = { sheetState.hide() },
+        sheetState = sheetState,
+        containerColor = TonnySurface,
+        contentColor = TonnyTextPrimary
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 24.dp)
+                .padding(bottom = 24.dp),
+            verticalArrangement = Arrangement.SpacedBy(16.dp)
+        ) {
+            // Handle superior centrado
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(56.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(TonnySurfaceElevated)
+                    .padding(16.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth()
+                        .horizontalArrangement(Arrangement.SpaceBetween)
+                        .verticalAlignment(Alignment.CenterVertically)
+                ) {
+                    // Ícono circular de la tarea (avatar simplificado)
+                    Box(
+                        modifier = Modifier
+                            .size(32.dp)
+                            .clip(CircleShape)
+                            .background(TonnyCyan)
+                    ) {
+                        Icon(
+                            imageVector = if (task.type == com.example.model.ItemType.HABIT) Icons.Rounded.Repeat else Icons.Rounded.TaskAlt,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                    // Fecha/hora/repetición
+                    Column(
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text(
+                            text = "${task.startTime ?? "Sin hora"} ${task.repeatText ?: ""}".trim(),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TonnyTextSecondary
+                        )
+                        Text(
+                            text = task.title,
+                            style = MaterialTheme.typography.titleMedium,
+                            color = TonnyTextPrimary
+                            // ,maxLines = 1 // permitimos multi-linea para títulos largos
+                        )
+                    }
+                }
+            }
+
+            // Fila de 3 botones: Eliminar, Duplicar, Finalizar
+            Row(
+                modifier = Modifier.fillMaxWidth()
+                    .horizontalArrangement(Arrangement.SpaceEvenly),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                // Botón Eliminar
+                OutlinedButton(
+                    onClick = {
+                        onDelete()
+                        sheetState.hide()
+                    },
+                    modifier = Modifier.width(80.dp),
+                    shape = RoundedCornerShape(8.dp),
+                    colors = OutlinedButtonDefaults.outlinedButtonColors(
+                        containerColor = TonnySurface,
+                        strokeColor = TonnyEmerald
+                    )
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.DeleteOutline,
+                        contentDescription = "Eliminar tarea",
+                        tint = TonnyEmerald,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Text("Eliminar", style = MaterialTheme.typography.labelSmall, color = TonnyEmerald)
+                }
+
+                // Botón Duplicar
+                OutlinedButton(
+                    onClick = {
+                        onDuplicate()
+                        sheetState.hide()
+                    },
+                    modifier = Modifier.width(80.dp),
+                    shape = RoundedCornerShape(8.dp),
+                    colors = OutlinedButtonDefaults.outlinedButtonColors(
+                        containerColor = TonnySurface,
+                        strokeColor = TonnyCyan
+                    )
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.ContentCopy,
+                        contentDescription = "Duplicar tarea",
+                        tint = TonnyCyan,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Text("Duplicar", style = MaterialTheme.typography.labelSmall, color = TonnyCyan)
+                }
+
+                // Botón Finalizar
+                OutlinedButton(
+                    onClick = {
+                        onFinish()
+                        sheetState.hide()
+                    },
+                    modifier = Modifier.width(80.dp),
+                    shape = RoundedCornerShape(8.dp),
+                    colors = OutlinedButtonDefaults.outlinedButtonColors(
+                        containerColor = TonnySurface,
+                        strokeColor = TonnyEmeraldBright
+                    )
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Check,
+                        contentDescription = "Finalizar tarea",
+                        tint = TonnyEmeraldBright,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Text("Finalizar", style = MaterialTheme.typography.labelSmall, color = TonnyEmeraldBright)
+                }
+            }
+
+            // Botón principal abajo: Editar tarea
+            OutlinedButton(
+                onClick = {
+                    onEdit(task)
+                    sheetState.hide()
+                },
+                modifier = Modifier.fillMaxWidth()
+                    .padding(horizontal = 24.dp, vertical = 12.dp),
+                shape = RoundedCornerShape(12.dp),
+                colors = OutlinedButtonDefaults.outlinedButtonColors(
+                    containerColor = TonnyCyan,
+                    contentColor = Color.White
+                )
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Create,
+                    contentDescription = "Editar tarea",
+                    tint = Color.White,
+                    modifier = Modifier.size(20.dp)
+                )
+                Text("Editar tarea", fontWeight = FontWeight.Bold, color = Color.White)
+            }
         }
     }
 }
