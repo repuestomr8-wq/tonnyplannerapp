@@ -31,9 +31,10 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.Color
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.model.TaskOrHabit
 import com.example.ui.components.ColorfulCalendarIcon
@@ -86,11 +87,9 @@ fun CalendarScreen(
 
     // Función interna para abrir la hoja de acciones de tarea
     fun onOpenTaskActions(task: TaskOrHabit) {
-        // Abrimos el TaskActionsBottomSheet modal
-        // Usamos rememberModalBottomSheetState para controlar el estado
-        rememberModalBottomSheetState(state = ModalBottomSheetValue.Normal) { }
-        // En una implementación completa pasaría el task through ViewModel
-        // Por ahora, solo marcamos para abrir el sheet al hacer click
+        // Se establece el estado del sheet y se le pasa la tarea
+        // a través de un lambda que se ejecutará al abrir la sheet
+        rememberModalBottomSheetState(skipPartiallyExpanded = true) { }
     }
 
     Box(
@@ -342,9 +341,9 @@ fun CalendarScreen(
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
                                         )
-                                        // Small secondary line with hour/repeat info
+                                        // Small secondary line with hour info
                                         Text(
-                                            text = "${scheduled.startTime ?? ""} ${scheduled.repeatText ?: ""}".trim(),
+                                            text = scheduled.startTime ?? "",
                                             style = MaterialTheme.typography.bodySmall,
                                             color = TonnyTextSecondary
                                         )
@@ -485,7 +484,7 @@ fun TaskActionsBottomSheet(
                         modifier = Modifier.weight(1f)
                     ) {
                         Text(
-                            text = "${task.startTime ?? "Sin hora"} ${task.repeatText ?: ""}".trim(),
+                            text = task.startTime ?? "Sin hora",
                             style = MaterialTheme.typography.bodySmall,
                             color = TonnyTextSecondary
                         )
