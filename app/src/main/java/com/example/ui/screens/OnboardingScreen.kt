@@ -7,6 +7,8 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
@@ -397,9 +399,8 @@ fun OnboardingScreen(
             AnimatedContent(
                 targetState = stepIndex,
                 transitionSpec = {
-                    slideInHorizontally(animationSpec = tween(280)) togetherWith fadeIn(animationSpec = tween(280))
-                } togetherWith {
-                    slideOutHorizontally(animationSpec = tween(280)) togetherWith fadeOut(animationSpec = tween(160))
+                    (slideInHorizontally(animationSpec = tween(280)) + fadeIn(animationSpec = tween(280))) togetherWith
+                        (slideOutHorizontally(animationSpec = tween(280)) + fadeOut(animationSpec = tween(160)))
                 },
                 label = "onboarding_question_transition",
                 modifier = Modifier

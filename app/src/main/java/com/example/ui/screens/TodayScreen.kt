@@ -58,7 +58,6 @@ import com.example.model.TonnyState
 import com.example.ui.components.HorizontalDateStrip
 import com.example.ui.components.LevelXpHeaderCard
 import com.example.ui.components.PlannerItemCard
-import com.example.ui.components.SuggestedFocusBlockCard
 import com.example.ui.components.TonnyAvatarImage
 import com.example.ui.theme.TonnyAmberBright
 import com.example.ui.theme.TonnyBg
@@ -134,7 +133,7 @@ fun TodayScreen(
                 ) {
                     Column(
                         modifier = Modifier.weight(1f),
-                        verticalAlignment = Alignment.CenterVertically
+                        horizontalAlignment = Alignment.Start
                     ) {
                         Text(
                             text = "Bandeja de entrada",

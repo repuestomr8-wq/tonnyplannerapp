@@ -2,6 +2,7 @@ package com.example.ui.screens
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -20,26 +21,44 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CalendarToday
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.Create
+import androidx.compose.material.icons.rounded.Repeat
+import androidx.compose.material.icons.rounded.TaskAlt
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.Color
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.model.ItemType
 import com.example.model.TaskOrHabit
 import com.example.ui.components.ColorfulCalendarIcon
 import com.example.ui.components.PlannerItemCard
-import com.example.ui.components.TaskActionsBottomSheet
 import com.example.ui.theme.TonnyAmber
 import com.example.ui.theme.TonnyAmberBright
 import com.example.ui.theme.TonnyBg
@@ -47,6 +66,8 @@ import com.example.ui.theme.TonnyBgGradientTop
 import com.example.ui.theme.TonnyBorder
 import com.example.ui.theme.TonnyCyan
 import com.example.ui.theme.TonnyCyanBright
+import com.example.ui.theme.TonnyEmerald
+import com.example.ui.theme.TonnyEmeraldBright
 import com.example.ui.theme.TonnySurface
 import com.example.ui.theme.TonnySurfaceElevated
 import com.example.ui.theme.TonnyTextMuted
@@ -54,6 +75,7 @@ import com.example.ui.theme.TonnyTextPrimary
 import com.example.ui.theme.TonnyTextSecondary
 import com.example.ui.viewmodel.TonnyPlannerUiState
 import com.example.utils.DateTimeUtils
+import kotlinx.coroutines.launch
 import java.util.Locale
 
 @Composable
@@ -84,12 +106,11 @@ fun CalendarScreen(
         }.groupBy({ it.first }, { it.second })
     }
     val timelineHours = remember { (6..23).toList() }
+    var actionTask by remember { mutableStateOf<TaskOrHabit?>(null) }
 
     // Función interna para abrir la hoja de acciones de tarea
     fun onOpenTaskActions(task: TaskOrHabit) {
-        // Se establece el estado del sheet y se le pasa la tarea
-        // a través de un lambda que se ejecutará al abrir la sheet
-        rememberModalBottomSheetState(skipPartiallyExpanded = true) { }
+        actionTask = task
     }
 
     Box(
@@ -284,11 +305,10 @@ fun CalendarScreen(
                     // --- Left: small hour + vertical dashed connector ---
                     Column(
                         modifier = Modifier
-                            .fillMaxWidth()
                             .width(54.dp)
                             .padding(top = 4.dp, bottom = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.Center
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center
                     ) {
                         Text(
                             text = hourDisplay,
@@ -298,7 +318,7 @@ fun CalendarScreen(
                         // Dashed vertical connector line
                         Box(
                             modifier = Modifier
-                                .height((hourItems.size * 40.dp).coerceAtLeast(40.dp))
+                                .height(((hourItems.size * 40).coerceAtLeast(40)).dp)
                                 .background(
                                     Color(0xFF2B4A5F)
                                         .copy(alpha = 0.55f)
@@ -309,9 +329,9 @@ fun CalendarScreen(
                     // --- Center: task title (only, no extra metadata) ---
                     Column(
                         modifier = Modifier.weight(1f)
-                            .verticalArrangement(Arrangement.SpaceBetween)
                             .padding(horizontal = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                        verticalArrangement = Arrangement.SpaceBetween,
+                        horizontalAlignment = Alignment.Start
                     ) {
                         if (hourItems.isNotEmpty()) {
                             hourItems.forEach { scheduled ->
@@ -343,7 +363,7 @@ fun CalendarScreen(
                                         )
                                         // Small secondary line with hour info
                                         Text(
-                                            text = scheduled.startTime ?? "",
+                                            text = scheduled.startTime ?: "",
                                             style = MaterialTheme.typography.bodySmall,
                                             color = TonnyTextSecondary
                                         )
@@ -425,9 +445,30 @@ fun CalendarScreen(
             )
         }
     }
+
+    actionTask?.let { task ->
+        TaskActionsBottomSheet(
+            task = task,
+            onDelete = {
+                onDeleteItem(task)
+                actionTask = null
+            },
+            onDuplicate = { actionTask = null },
+            onFinish = {
+                onToggleItem(task)
+                actionTask = null
+            },
+            onEdit = { selected ->
+                onEditItem(selected)
+                actionTask = null
+            },
+            onDismiss = { actionTask = null }
+        )
+    }
 }
 
 // Bottom sheet de acciones para tarea seleccionada en el calendario
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TaskActionsBottomSheet(
     task: TaskOrHabit,
@@ -435,11 +476,18 @@ fun TaskActionsBottomSheet(
     onDuplicate: () -> Unit,
     onFinish: () -> Unit,
     onEdit: (TaskOrHabit) -> Unit,
+    onDismiss: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val scope = rememberCoroutineScope()
     ModalBottomSheet(
-        onDismissRequest = { sheetState.hide() },
+        onDismissRequest = {
+            scope.launch {
+                sheetState.hide()
+                onDismiss()
+            }
+        },
         sheetState = sheetState,
         containerColor = TonnySurface,
         contentColor = TonnyTextPrimary
@@ -449,7 +497,7 @@ fun TaskActionsBottomSheet(
                 .fillMaxWidth()
                 .padding(horizontal = 24.dp)
                 .padding(bottom = 24.dp),
-            verticalArrangement = Arrangement.SpacedBy(16.dp)
+            verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             // Handle superior centrado
             Surface(
@@ -461,9 +509,9 @@ fun TaskActionsBottomSheet(
                     .padding(16.dp)
             ) {
                 Row(
-                    modifier = Modifier.fillMaxWidth()
-                        .horizontalArrangement(Arrangement.SpaceBetween)
-                        .verticalAlignment(Alignment.CenterVertically)
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
                     // Ícono circular de la tarea (avatar simplificado)
                     Box(
@@ -473,7 +521,7 @@ fun TaskActionsBottomSheet(
                             .background(TonnyCyan)
                     ) {
                         Icon(
-                            imageVector = if (task.type == com.example.model.ItemType.HABIT) Icons.Rounded.Repeat else Icons.Rounded.TaskAlt,
+                            imageVector = if (task.type == ItemType.HABIT) Icons.Rounded.Repeat else Icons.Rounded.TaskAlt,
                             contentDescription = null,
                             tint = Color.White,
                             modifier = Modifier.size(16.dp)
@@ -484,7 +532,7 @@ fun TaskActionsBottomSheet(
                         modifier = Modifier.weight(1f)
                     ) {
                         Text(
-                            text = task.startTime ?? "Sin hora",
+                            text = task.startTime ?: "Sin hora",
                             style = MaterialTheme.typography.bodySmall,
                             color = TonnyTextSecondary
                         )
@@ -500,21 +548,24 @@ fun TaskActionsBottomSheet(
 
             // Fila de 3 botones: Eliminar, Duplicar, Finalizar
             Row(
-                modifier = Modifier.fillMaxWidth()
-                    .horizontalArrangement(Arrangement.SpaceEvenly),
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 // Botón Eliminar
                 OutlinedButton(
                     onClick = {
                         onDelete()
-                        sheetState.hide()
+                        scope.launch {
+                            sheetState.hide()
+                            onDismiss()
+                        }
                     },
                     modifier = Modifier.width(80.dp),
                     shape = RoundedCornerShape(8.dp),
-                    colors = OutlinedButtonDefaults.outlinedButtonColors(
-                        containerColor = TonnySurface,
-                        strokeColor = TonnyEmerald
+                    border = BorderStroke(1.dp, TonnyEmerald),
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        containerColor = TonnySurface
                     )
                 ) {
                     Icon(
@@ -530,13 +581,16 @@ fun TaskActionsBottomSheet(
                 OutlinedButton(
                     onClick = {
                         onDuplicate()
-                        sheetState.hide()
+                        scope.launch {
+                            sheetState.hide()
+                            onDismiss()
+                        }
                     },
                     modifier = Modifier.width(80.dp),
                     shape = RoundedCornerShape(8.dp),
-                    colors = OutlinedButtonDefaults.outlinedButtonColors(
-                        containerColor = TonnySurface,
-                        strokeColor = TonnyCyan
+                    border = BorderStroke(1.dp, TonnyCyan),
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        containerColor = TonnySurface
                     )
                 ) {
                     Icon(
@@ -552,13 +606,16 @@ fun TaskActionsBottomSheet(
                 OutlinedButton(
                     onClick = {
                         onFinish()
-                        sheetState.hide()
+                        scope.launch {
+                            sheetState.hide()
+                            onDismiss()
+                        }
                     },
                     modifier = Modifier.width(80.dp),
                     shape = RoundedCornerShape(8.dp),
-                    colors = OutlinedButtonDefaults.outlinedButtonColors(
-                        containerColor = TonnySurface,
-                        strokeColor = TonnyEmeraldBright
+                    border = BorderStroke(1.dp, TonnyEmeraldBright),
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        containerColor = TonnySurface
                     )
                 ) {
                     Icon(
@@ -575,12 +632,15 @@ fun TaskActionsBottomSheet(
             OutlinedButton(
                 onClick = {
                     onEdit(task)
-                    sheetState.hide()
+                    scope.launch {
+                        sheetState.hide()
+                        onDismiss()
+                    }
                 },
                 modifier = Modifier.fillMaxWidth()
                     .padding(horizontal = 24.dp, vertical = 12.dp),
                 shape = RoundedCornerShape(12.dp),
-                colors = OutlinedButtonDefaults.outlinedButtonColors(
+                colors = ButtonDefaults.outlinedButtonColors(
                     containerColor = TonnyCyan,
                     contentColor = Color.White
                 )
