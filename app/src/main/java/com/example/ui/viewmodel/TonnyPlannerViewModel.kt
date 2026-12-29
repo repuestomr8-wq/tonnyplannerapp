@@ -92,6 +92,8 @@ data class TonnyPlannerUiState(
     val isOnboardingVisible: Boolean = false,
     val onboardingLoaded: Boolean = false,
     val userProfile: UserProfileState = UserProfileState(),
+    val isAuthLoading: Boolean = false,
+    val authErrorMessage: String? = null,
     val focusSession: FocusSessionState? = null,
     val isFocusOverlayOpen: Boolean = false,
     val assistant: AssistantUiState = AssistantUiState(
@@ -322,7 +324,204 @@ class TonnyPlannerViewModel(application: Application) : AndroidViewModel(applica
     }
 
     fun reopenOnboarding() {
-        _uiState.update { it.copy(isOnboardingVisible = true) }
+        _uiState.update { it.copy(isOnboardingVisible = true, authErrorMessage = null) }
+    }
+
+    fun clearAuthError() {
+        _uiState.update { it.copy(authErrorMessage = null) }
+    }
+
+    /**
+     * Completes onboarding locally first (offline-first), then attempts Supabase Email/Password
+     * registration or sign-in and upserts `public.user_profiles` with the authenticated `user_id`.
+     */
+    fun completeOnboardingWithEmailAuth(
+        mainGoal: String,
+        dailyMinutes: Int,
+        capturePreference: String,
+        discoverySource: String,
+        firstItemTitle: String?,
+        firstItemType: ItemType,
+        firstItemStartTime: String?,
+        firstItemEndTime: String?,
+        displayName: String,
+        email: String,
+        password: String,
+        isRegister: Boolean
+    ) {
+        val cleanEmail = email.trim()
+        val cleanName = displayName.trim().ifEmpty {
+            cleanEmail.substringBefore("@").ifBlank { "Explorador Tonny" }
+        }
+        viewModelScope.launch {
+            _uiState.update { it.copy(isAuthLoading = true, authErrorMessage = null) }
+
+            // 1. Offline-first: persist onboarding answers and first item locally first.
+            val answers = persistOnboardingLocally(
+                mainGoal = mainGoal,
+                dailyMinutes = dailyMinutes,
+                capturePreference = capturePreference,
+                discoverySource = discoverySource,
+                firstItemTitle = firstItemTitle,
+                firstItemType = firstItemType,
+                firstItemStartTime = firstItemStartTime,
+                firstItemEndTime = firstItemEndTime
+            )
+            preferencesStore.setPendingProfileSync(true)
+            _uiState.update { it.copy(onboarding = answers) }
+
+            if (!supabaseConfig.isConfigured) {
+                val localProfile = _uiState.value.userProfile.copy(
+                    isAuthenticated = true,
+                    displayName = cleanName,
+                    email = cleanEmail,
+                    pendingProfileSync = true
+                )
+                storageService.saveUserProfile(localProfile)
+                _uiState.update {
+                    it.copy(
+                        userProfile = localProfile,
+                        isOnboardingVisible = false,
+                        isAuthLoading = false,
+                        authErrorMessage = null,
+                        feedbackBanner = "¡Bienvenido! Perfil guardado en local (Supabase no configurado)."
+                    )
+                }
+                return@launch
+            }
+
+            // 2. Authenticate with Supabase Auth.
+            val result = if (isRegister) {
+                supabaseAuthService.signUpWithEmail(cleanEmail, password, cleanName)
+            } else {
+                supabaseAuthService.signInWithEmail(cleanEmail, password)
+            }
+
+            when (result) {
+                is SupabaseAuthResult.Authenticated -> {
+                    activeSupabaseSession = result.session
+                    val resolvedName = result.session.user.displayName
+                        ?.takeIf { it.isNotBlank() }
+                        ?: cleanName
+                    val updatedProfile = _uiState.value.userProfile.copy(
+                        isAuthenticated = true,
+                        userId = result.session.user.id,
+                        displayName = resolvedName,
+                        email = result.session.user.email.ifBlank { cleanEmail },
+                        pendingProfileSync = false
+                    )
+                    storageService.saveUserProfile(updatedProfile)
+                    _uiState.update {
+                        it.copy(
+                            userProfile = updatedProfile,
+                            isOnboardingVisible = false,
+                            isAuthLoading = false,
+                            authErrorMessage = null,
+                            feedbackBanner = if (isRegister) {
+                                "¡Cuenta creada y progreso guardado como $resolvedName!"
+                            } else {
+                                "¡Sesión iniciada como $resolvedName!"
+                            }
+                        )
+                    }
+                    pullAndMergeUserProfileFromCloud(result.session.user.id)
+                    syncUserProfileToCloud()
+                }
+                is SupabaseAuthResult.ConfirmationRequired -> {
+                    _uiState.update {
+                        it.copy(
+                            isAuthLoading = false,
+                            authErrorMessage = result.message,
+                            feedbackBanner = result.message
+                        )
+                    }
+                }
+                is SupabaseAuthResult.Error -> {
+                    _uiState.update {
+                        it.copy(
+                            isAuthLoading = false,
+                            authErrorMessage = result.message
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * Saves onboarding answers locally first, then launches the Google OAuth flow.
+     * When the deep link callback arrives, `handleAuthDeepLink` upserts `public.user_profiles`.
+     */
+    fun completeOnboardingAndStartGoogleSignIn(
+        mainGoal: String,
+        dailyMinutes: Int,
+        capturePreference: String,
+        discoverySource: String,
+        firstItemTitle: String?,
+        firstItemType: ItemType,
+        firstItemStartTime: String?,
+        firstItemEndTime: String?
+    ) {
+        viewModelScope.launch {
+            val answers = persistOnboardingLocally(
+                mainGoal = mainGoal,
+                dailyMinutes = dailyMinutes,
+                capturePreference = capturePreference,
+                discoverySource = discoverySource,
+                firstItemTitle = firstItemTitle,
+                firstItemType = firstItemType,
+                firstItemStartTime = firstItemStartTime,
+                firstItemEndTime = firstItemEndTime
+            )
+            preferencesStore.setPendingProfileSync(true)
+            _uiState.update {
+                it.copy(
+                    onboarding = answers,
+                    authErrorMessage = null
+                )
+            }
+            if (!supabaseConfig.isConfigured) {
+                _uiState.update {
+                    it.copy(
+                        authErrorMessage = "Configura SUPABASE_URL y SUPABASE_ANON_KEY en .env para activar Google Sign-In."
+                    )
+                }
+                return@launch
+            }
+            startGoogleSignIn()
+        }
+    }
+
+    private suspend fun persistOnboardingLocally(
+        mainGoal: String,
+        dailyMinutes: Int,
+        capturePreference: String,
+        discoverySource: String,
+        firstItemTitle: String?,
+        firstItemType: ItemType,
+        firstItemStartTime: String?,
+        firstItemEndTime: String?
+    ): OnboardingAnswers {
+        val answers = OnboardingAnswers(
+            mainGoal = mainGoal,
+            dailyMinutes = dailyMinutes,
+            capturePreference = capturePreference,
+            discoverySource = discoverySource,
+            completed = true
+        )
+        storageService.saveOnboarding(answers)
+
+        val cleanFirstTitle = firstItemTitle?.trim().orEmpty()
+        if (cleanFirstTitle.isNotEmpty()) {
+            storageService.createItem(
+                title = cleanFirstTitle,
+                type = firstItemType,
+                scheduledDate = DateTimeUtils.todayIso(),
+                startTime = firstItemStartTime,
+                endTime = firstItemEndTime
+            )
+        }
+        return answers
     }
 
     // --- User Profile, Supabase Auth & Settings ---
@@ -457,6 +656,9 @@ class TonnyPlannerViewModel(application: Application) : AndroidViewModel(applica
                         _uiState.update {
                             it.copy(
                                 userProfile = updated,
+                                isOnboardingVisible = false,
+                                isAuthLoading = false,
+                                authErrorMessage = null,
                                 feedbackBanner = "Sesión iniciada con Google como $resolvedName"
                             )
                         }
