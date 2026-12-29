@@ -402,23 +402,30 @@ fun CalendarScreen(
                     }
 
                     // --- Right: completed toggle circle ---
+                    val isFirstCompleted = hourItems.isNotEmpty() && hourItems.first().completed
                     Box(
                         modifier = Modifier
+                            .padding(start = 4.dp, end = 4.dp, top = 4.dp)
                             .size(32.dp)
                             .clip(CircleShape)
-                            .background(if (hourItems.isNotEmpty() && hourItems.first().completed) TonnyEmerald else Color.Transparent)
-                            .border(BorderStroke(2.dp, if (hourItems.isNotEmpty() && hourItems.first().completed) TonnyEmerald else TonnyBorder))
+                            .background(if (isFirstCompleted) TonnyEmerald else Color.Transparent)
+                            .border(
+                                width = 2.dp,
+                                color = if (isFirstCompleted) TonnyEmerald else TonnyBorder,
+                                shape = CircleShape
+                            )
                             .clickable {
                                 // Toggle direct completion on circle click
                                 if (hourItems.isNotEmpty()) {
                                     onToggleItem(hourItems.first())
                                 }
-                            }
+                            },
+                        contentAlignment = Alignment.Center
                     ) {
                         Icon(
-                            imageVector = if (hourItems.isNotEmpty() && hourItems.first().completed) Icons.Rounded.Check else Icons.Rounded.TaskAlt,
+                            imageVector = if (isFirstCompleted) Icons.Rounded.Check else Icons.Rounded.TaskAlt,
                             contentDescription = null,
-                            tint = if (hourItems.isNotEmpty() && hourItems.first().completed) Color.White else TonnyTextSecondary,
+                            tint = if (isFirstCompleted) Color.White else TonnyTextSecondary,
                             modifier = Modifier.size(18.dp)
                         )
                     }

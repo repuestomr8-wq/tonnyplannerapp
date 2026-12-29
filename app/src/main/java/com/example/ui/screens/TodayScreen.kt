@@ -146,10 +146,6 @@ fun TodayScreen(
                             color = TonnyTextSecondary
                         )
                     }
-                    LevelXpHeaderCard(
-                        gamification = uiState.gamification,
-                        morningBonusEnabled = morningBonusEnabled
-                    )
                 }
             }
 
