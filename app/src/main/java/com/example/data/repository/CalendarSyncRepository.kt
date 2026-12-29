@@ -4,9 +4,9 @@ import com.example.utils.DateTimeUtils
 import kotlinx.coroutines.delay
 
 enum class CalendarSyncConnectionState(val label: String) {
-    DISCONNECTED("Desconectado"),
-    SYNCING("Sincronizando..."),
-    CONNECTED("Conectado"),
+    DISCONNECTED("Solo local"),
+    SYNCING("Comprobando..."),
+    CONNECTED("Solo local (simulado)"),
     ERROR("Error de sincronización")
 }
 
@@ -69,9 +69,17 @@ sealed interface CalendarSyncResult {
 
 /**
  * Contract for Google Calendar synchronization.
- * In this UI phase it is backed by [MockCalendarSyncRepository] with no real OAuth/API calls.
+ *
+ * Currently backed by [MockCalendarSyncRepository] (local-only simulation).
+ * Pending for real bidirectional Google Calendar integration:
+ * 1. OAuth 2.0 consent with `https://www.googleapis.com/auth/calendar.events` scope.
+ * 2. Server/Edge Function token exchange & refresh token handling (never stored in APK).
+ * 3. Bidirectional pull/push against Google Calendar API v3 using `syncToken` and `etag`.
  */
 interface CalendarSyncRepository {
+    val isRealOAuthImplemented: Boolean
+        get() = false
+
     suspend fun connectAndSync(previousToken: String? = null): CalendarSyncResult
     suspend fun syncIncremental(calendarId: String, syncToken: String?): CalendarSyncResult
     suspend fun disconnect(keepLocalData: Boolean = true)

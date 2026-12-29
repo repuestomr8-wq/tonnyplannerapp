@@ -325,7 +325,9 @@ fun TonnyPlannerApp(
                 initialEndTime = uiState.createSheetEndTime,
                 use24HourFormat = uiState.userProfile.preferences.use24HourFormat,
                 onDismiss = viewModel::dismissCreateSheet,
-                onConfirm = viewModel::saveManualItem
+                onConfirm = { title, type, date, start, end, iconKey ->
+                    viewModel.saveManualItem(title, type, date, start, end, iconKey)
+                }
             )
         }
     }

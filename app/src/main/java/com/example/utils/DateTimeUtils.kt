@@ -60,6 +60,23 @@ object DateTimeUtils {
         return synchronized(isoFormat) { isoFormat.format(cal.time) }
     }
 
+    fun weeksBetween(baseIso: String, targetIso: String): Int {
+        val baseCal = parseIsoToCalendar(baseIso).apply {
+            set(Calendar.HOUR_OF_DAY, 12)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }
+        val targetCal = parseIsoToCalendar(targetIso).apply {
+            set(Calendar.HOUR_OF_DAY, 12)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }
+        val diffDays = Math.round((targetCal.timeInMillis - baseCal.timeInMillis) / 86_400_000.0).toInt()
+        return diffDays / 7
+    }
+
     fun normalizeTimeHm(raw: String?): String? {
         if (raw.isNullOrBlank()) return null
         val match = Regex("^(\\d{1,2}):(\\d{2})$").find(raw.trim()) ?: return null

@@ -55,7 +55,8 @@ data class TaskOrHabit(
     val endTime: String?,      // HH:mm or null
     val completed: Boolean,
     val completedAt: String?,  // ISO local timestamp or null
-    val xpAwarded: Int
+    val xpAwarded: Int,
+    val iconKey: String? = null
 )
 
 data class VoiceParsePayload(

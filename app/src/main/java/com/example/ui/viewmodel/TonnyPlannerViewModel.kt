@@ -5,6 +5,7 @@ import android.content.Intent
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.BuildConfig
 import com.example.data.local.TonnyDatabase
 import com.example.data.local.UserPreferencesStore
 import com.example.data.remote.MockAntigravityPlannerService
@@ -480,10 +481,18 @@ class TonnyPlannerViewModel(application: Application) : AndroidViewModel(applica
                     authErrorMessage = null
                 )
             }
-            if (!supabaseConfig.isConfigured) {
+            if (BuildConfig.SUPABASE_URL.isBlank() && BuildConfig.SUPABASE_ANON_KEY.isBlank()) {
                 _uiState.update {
                     it.copy(
                         authErrorMessage = "Configura SUPABASE_URL y SUPABASE_ANON_KEY en .env para activar Google Sign-In."
+                    )
+                }
+                return@launch
+            }
+            if (!supabaseConfig.isConfigured) {
+                _uiState.update {
+                    it.copy(
+                        authErrorMessage = "Falta completar SUPABASE_URL o SUPABASE_ANON_KEY para iniciar sesión con Google."
                     )
                 }
                 return@launch
@@ -863,7 +872,11 @@ class TonnyPlannerViewModel(application: Application) : AndroidViewModel(applica
                                 errorMessage = null,
                                 records = result.updatedRecords
                             ),
-                            feedbackBanner = "Google Calendar conectado (sincronización simulada)"
+                            feedbackBanner = if (calendarSyncRepository.isRealOAuthImplemented) {
+                                "Google Calendar conectado"
+                            } else {
+                                "Modo solo local activo (OAuth de Google Calendar pendiente)"
+                            }
                         )
                     }
                 }
@@ -924,7 +937,11 @@ class TonnyPlannerViewModel(application: Application) : AndroidViewModel(applica
                                 connectedCalendarId = result.calendarId,
                                 errorMessage = null
                             ),
-                            feedbackBanner = "Calendario sincronizado (${result.syncedAtLabel})"
+                            feedbackBanner = if (calendarSyncRepository.isRealOAuthImplemented) {
+                                "Calendario sincronizado (${result.syncedAtLabel})"
+                            } else {
+                                "Solo local: falta OAuth real con Google Calendar"
+                            }
                         )
                     }
                 }
@@ -1015,7 +1032,8 @@ class TonnyPlannerViewModel(application: Application) : AndroidViewModel(applica
         type: ItemType,
         scheduledDate: String,
         startTime: String?,
-        endTime: String?
+        endTime: String?,
+        iconKey: String? = null
     ) {
         if (title.isBlank()) return
         val existing = _uiState.value.editingItem
@@ -1026,7 +1044,8 @@ class TonnyPlannerViewModel(application: Application) : AndroidViewModel(applica
                     type = type,
                     scheduledDate = scheduledDate,
                     startTime = DateTimeUtils.normalizeTimeHm(startTime),
-                    endTime = DateTimeUtils.normalizeTimeHm(endTime)
+                    endTime = DateTimeUtils.normalizeTimeHm(endTime),
+                    iconKey = iconKey
                 )
                 storageService.updateItem(updated)
                 _uiState.update {
@@ -1044,7 +1063,8 @@ class TonnyPlannerViewModel(application: Application) : AndroidViewModel(applica
                     type = type,
                     scheduledDate = scheduledDate,
                     startTime = startTime,
-                    endTime = endTime
+                    endTime = endTime,
+                    iconKey = iconKey
                 )
                 _uiState.update {
                     it.copy(

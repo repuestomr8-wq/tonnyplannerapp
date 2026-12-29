@@ -37,7 +37,8 @@ interface TonnyStorageService {
         type: ItemType,
         scheduledDate: String,
         startTime: String?,
-        endTime: String?
+        endTime: String?,
+        iconKey: String? = null
     ): TaskOrHabit
 
     suspend fun updateItem(item: TaskOrHabit): TaskOrHabit
@@ -324,7 +325,8 @@ class TonnyPlannerRepository(
         type: ItemType,
         scheduledDate: String,
         startTime: String?,
-        endTime: String?
+        endTime: String?,
+        iconKey: String?
     ): TaskOrHabit {
         val newItem = TaskOrHabit(
             id = "item-${UUID.randomUUID().toString().take(8)}",
@@ -335,7 +337,8 @@ class TonnyPlannerRepository(
             endTime = DateTimeUtils.normalizeTimeHm(endTime),
             completed = false,
             completedAt = null,
-            xpAwarded = 0
+            xpAwarded = 0,
+            iconKey = iconKey
         )
         val synced = remoteService.syncCreatedItem(newItem)
         dao.upsertItem(synced.toEntity())

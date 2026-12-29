@@ -93,6 +93,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.example.BuildConfig
 import com.example.R
 import com.example.model.ItemType
 import com.example.model.OnboardingAnswers
@@ -826,6 +827,17 @@ fun OnboardingScreen(
                                         unfocusedTextColor = TonnyTextPrimary
                                     )
                                 )
+
+                                val areBothSupabaseVarsMissing =
+                                    BuildConfig.SUPABASE_URL.isBlank() &&
+                                        BuildConfig.SUPABASE_ANON_KEY.isBlank()
+                                if (areBothSupabaseVarsMissing) {
+                                    Text(
+                                        text = "Modo local activo: define SUPABASE_URL y SUPABASE_ANON_KEY en .env para habilitar el respaldo en nube.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = TonnyTextMuted
+                                    )
+                                }
 
                                 val displayError = localValidationError ?: authErrorMessage
                                 if (!displayError.isNullOrBlank()) {

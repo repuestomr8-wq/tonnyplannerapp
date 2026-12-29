@@ -63,6 +63,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.model.GamificationState
 import com.example.model.TaskOrHabit
 import com.example.model.TonnyState
@@ -139,7 +140,7 @@ fun TodayScreen(
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Column(
                         modifier = Modifier.weight(1f),
@@ -147,10 +148,14 @@ fun TodayScreen(
                     ) {
                         Text(
                             text = "Bandeja de entrada",
-                            style = MaterialTheme.typography.headlineMedium,
+                            style = MaterialTheme.typography.headlineSmall.copy(
+                                fontSize = 21.sp,
+                                lineHeight = 26.sp,
+                                fontWeight = FontWeight.Bold
+                            ),
                             color = TonnyTextPrimary,
                             maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            softWrap = false
                         )
                         Text(
                             text = DateTimeUtils.formatReadableDate(uiState.selectedDate),
@@ -162,46 +167,43 @@ fun TodayScreen(
                     CompactLevelXpHeaderIndicator(
                         gamification = uiState.gamification,
                         morningBonusEnabled = morningBonusEnabled,
-                        modifier = Modifier.width(128.dp)
+                        modifier = Modifier.width(108.dp)
                     )
                 }
             }
 
-            // Semana + Bloque de Foco cuadrado (1x1) junto a la tira de días
+            // Cinta horizontal de días a ancho completo
             item {
-                val activeSession = uiState.focusSession
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Box(modifier = Modifier.weight(1f)) {
-                        HorizontalDateStrip(
-                            days = dateStrip,
-                            selectedDate = uiState.selectedDate,
-                            onSelectDate = onSelectDate
-                        )
-                    }
+                HorizontalDateStrip(
+                    days = dateStrip,
+                    selectedDate = uiState.selectedDate,
+                    onSelectDate = onSelectDate
+                )
+            }
 
-                    if (activeSession != null) {
-                        ActiveFocusBlockCard(
-                            session = activeSession,
-                            onOpenFullFocus = { onFocusItem(activeSession.task) },
-                            onCancel = onCancelFocusBlock,
-                            onComplete = onCompleteFocusBlock,
-                            modifier = Modifier
-                                .width(104.dp)
-                                .aspectRatio(1f)
-                        )
-                    } else if (suggestedFocusTask != null) {
-                        SuggestedFocusBlockCard(
-                            task = suggestedFocusTask,
-                            onStartFocus = { onFocusItem(suggestedFocusTask) },
-                            modifier = Modifier
-                                .width(104.dp)
-                                .aspectRatio(1f)
-                        )
-                    }
+            // Tarjeta de Foco siempre debajo de la cinta de días a ancho completo
+            val activeSession = uiState.focusSession
+            if (activeSession != null) {
+                item {
+                    ActiveFocusBlockCard(
+                        session = activeSession,
+                        onOpenFullFocus = { onFocusItem(activeSession.task) },
+                        onCancel = onCancelFocusBlock,
+                        onComplete = onCompleteFocusBlock,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(82.dp)
+                    )
+                }
+            } else if (suggestedFocusTask != null) {
+                item {
+                    SuggestedFocusBlockCard(
+                        task = suggestedFocusTask,
+                        onStartFocus = { onFocusItem(suggestedFocusTask) },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(74.dp)
+                    )
                 }
             }
 
@@ -453,21 +455,52 @@ private fun ActiveFocusBlockCard(
             )
         }
 
-        Column(
+        Row(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 8.dp, vertical = 10.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.SpaceBetween
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(CircleShape)
+                    .background(TonnyCyanSoft),
+                contentAlignment = Alignment.Center
             ) {
+                Icon(
+                    imageVector = Icons.Outlined.Timer,
+                    contentDescription = "Bloque en curso",
+                    tint = TonnyCyanBright,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(
+                    text = "Foco · $clockText",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = TonnyCyanBright,
+                    maxLines = 1
+                )
+                Text(
+                    text = session.task.title,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TonnyTextSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Box(
                     modifier = Modifier
-                        .size(26.dp)
+                        .size(34.dp)
                         .clip(CircleShape)
                         .background(TonnySurfaceHighlight.copy(alpha = 0.8f))
                         .clickable(onClick = onCancel)
@@ -478,20 +511,13 @@ private fun ActiveFocusBlockCard(
                         imageVector = Icons.Rounded.Close,
                         contentDescription = "Cancelar bloque en curso",
                         tint = TonnyTextSecondary,
-                        modifier = Modifier.size(14.dp)
+                        modifier = Modifier.size(16.dp)
                     )
                 }
 
-                Icon(
-                    imageVector = Icons.Outlined.Timer,
-                    contentDescription = "Bloque en curso",
-                    tint = TonnyCyanBright,
-                    modifier = Modifier.size(16.dp)
-                )
-
                 Box(
                     modifier = Modifier
-                        .size(26.dp)
+                        .size(34.dp)
                         .clip(CircleShape)
                         .background(TonnyEmeraldSoft)
                         .clickable(onClick = onComplete)
@@ -502,27 +528,10 @@ private fun ActiveFocusBlockCard(
                         imageVector = Icons.Rounded.Check,
                         contentDescription = "Completar bloque en curso",
                         tint = TonnyEmeraldBright,
-                        modifier = Modifier.size(14.dp)
+                        modifier = Modifier.size(16.dp)
                     )
                 }
             }
-
-            Text(
-                text = clockText,
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-                color = TonnyCyanBright,
-                maxLines = 1
-            )
-
-            Text(
-                text = session.task.title,
-                style = MaterialTheme.typography.labelSmall,
-                color = TonnyTextSecondary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                textAlign = TextAlign.Center
-            )
         }
     }
 }
@@ -536,13 +545,13 @@ private fun SuggestedFocusBlockCard(
     Surface(
         modifier = modifier
             .testTag("suggested_focus_block_card")
-            .clip(RoundedCornerShape(20.dp))
+            .clip(RoundedCornerShape(18.dp))
             .clickable(onClick = onStartFocus),
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(18.dp),
         color = TonnySurfaceElevated,
         border = BorderStroke(1.dp, TonnyBorder)
     ) {
-        Column(
+        Row(
             modifier = Modifier
                 .fillMaxSize()
                 .background(
@@ -550,13 +559,13 @@ private fun SuggestedFocusBlockCard(
                         listOf(Color(0xFF142E40), Color(0xFF10222E))
                     )
                 )
-                .padding(10.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.SpaceBetween
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Box(
                 modifier = Modifier
-                    .size(34.dp)
+                    .size(40.dp)
                     .clip(CircleShape)
                     .background(TonnyCyan),
                 contentAlignment = Alignment.Center
@@ -565,25 +574,35 @@ private fun SuggestedFocusBlockCard(
                     imageVector = Icons.Rounded.PlayArrow,
                     contentDescription = "Iniciar modo foco",
                     tint = Color.White,
-                    modifier = Modifier.size(20.dp)
+                    modifier = Modifier.size(22.dp)
                 )
             }
 
-            Text(
-                text = "Foco",
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.Bold,
-                color = TonnyCyanBright,
-                maxLines = 1
-            )
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(
+                    text = "Foco",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = TonnyCyanBright,
+                    maxLines = 1
+                )
+                Text(
+                    text = task.title,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TonnyTextSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
 
-            Text(
-                text = task.title,
-                style = MaterialTheme.typography.labelSmall,
-                color = TonnyTextSecondary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                textAlign = TextAlign.Center
+            Icon(
+                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                contentDescription = null,
+                tint = TonnyTextSecondary,
+                modifier = Modifier.size(20.dp)
             )
         }
     }

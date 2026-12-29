@@ -15,7 +15,8 @@ data class TaskOrHabitEntity(
     val endTime: String?,
     val completed: Boolean,
     val completedAt: String?,
-    val xpAwarded: Int
+    val xpAwarded: Int,
+    val iconKey: String? = null
 )
 
 fun TaskOrHabitEntity.toDomain(): TaskOrHabit = TaskOrHabit(
@@ -27,7 +28,8 @@ fun TaskOrHabitEntity.toDomain(): TaskOrHabit = TaskOrHabit(
     endTime = endTime,
     completed = completed,
     completedAt = completedAt,
-    xpAwarded = xpAwarded
+    xpAwarded = xpAwarded,
+    iconKey = iconKey
 )
 
 fun TaskOrHabit.toEntity(): TaskOrHabitEntity = TaskOrHabitEntity(
@@ -39,5 +41,6 @@ fun TaskOrHabit.toEntity(): TaskOrHabitEntity = TaskOrHabitEntity(
     endTime = endTime,
     completed = completed,
     completedAt = completedAt,
-    xpAwarded = xpAwarded
+    xpAwarded = xpAwarded,
+    iconKey = iconKey
 )

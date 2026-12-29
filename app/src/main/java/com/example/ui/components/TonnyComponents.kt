@@ -401,6 +401,7 @@ fun PlannerItemCard(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
+                    val customIcon = PlannerItemIcons.resolve(item.iconKey)
                     Row(
                         modifier = Modifier
                             .clip(RoundedCornerShape(999.dp))
@@ -410,7 +411,7 @@ fun PlannerItemCard(
                         horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         Icon(
-                            imageVector = if (isHabit) Icons.Rounded.Repeat else Icons.Rounded.TaskAlt,
+                            imageVector = customIcon ?: if (isHabit) Icons.Rounded.Repeat else Icons.Rounded.TaskAlt,
                             contentDescription = null,
                             tint = typeAccent,
                             modifier = Modifier.size(12.dp)
@@ -512,13 +513,14 @@ fun CreateItemBottomSheet(
     initialEndTime: String?,
     use24HourFormat: Boolean,
     onDismiss: () -> Unit,
-    onConfirm: (title: String, type: ItemType, scheduledDate: String, startTime: String?, endTime: String?) -> Unit
+    onConfirm: (title: String, type: ItemType, scheduledDate: String, startTime: String?, endTime: String?, iconKey: String?) -> Unit
 ) {
     val context = LocalContext.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var title by remember(editingItem) { mutableStateOf(editingItem?.title.orEmpty()) }
     var selectedType by remember(editingItem) { mutableStateOf(editingItem?.type ?: ItemType.TASK) }
     var selectedDate by remember(editingItem, initialDate) { mutableStateOf(editingItem?.scheduledDate ?: initialDate) }
+    var selectedIconKey by remember(editingItem) { mutableStateOf(editingItem?.iconKey) }
     var startTime by remember(editingItem, initialStartTime) {
         mutableStateOf(editingItem?.startTime ?: initialStartTime.orEmpty())
     }
@@ -612,6 +614,55 @@ fun CreateItemBottomSheet(
                                 selectedLabelColor = if (type == ItemType.HABIT) TonnyEmeraldBright else TonnyCyanBright
                             )
                         )
+                    }
+                }
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    text = "Ícono personalizado",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = TonnyTextSecondary
+                )
+                LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    contentPadding = PaddingValues(horizontal = 2.dp)
+                ) {
+                    items(PlannerItemIcons.presets, key = { it.key ?: "auto" }) { preset ->
+                        val isSelected = selectedIconKey == preset.key
+                        val resolvedIcon = preset.icon ?: if (selectedType == ItemType.HABIT) {
+                            Icons.Rounded.Repeat
+                        } else {
+                            Icons.Rounded.TaskAlt
+                        }
+                        Surface(
+                            onClick = { selectedIconKey = preset.key },
+                            modifier = Modifier.testTag("icon_preset_${preset.key ?: "auto"}"),
+                            shape = RoundedCornerShape(12.dp),
+                            color = if (isSelected) TonnyCyanSoft else TonnySurfaceElevated,
+                            border = BorderStroke(
+                                width = 1.dp,
+                                color = if (isSelected) TonnyCyan else TonnyBorder
+                            )
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(
+                                    imageVector = resolvedIcon,
+                                    contentDescription = preset.label,
+                                    tint = if (isSelected) TonnyCyanBright else TonnyTextSecondary,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Text(
+                                    text = preset.label,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (isSelected) TonnyCyanBright else TonnyTextSecondary
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -759,7 +810,8 @@ fun CreateItemBottomSheet(
                             selectedType,
                             selectedDate,
                             DateTimeUtils.normalizeTimeHm(startTime),
-                            DateTimeUtils.normalizeTimeHm(endTime)
+                            DateTimeUtils.normalizeTimeHm(endTime),
+                            selectedIconKey
                         )
                     },
                     enabled = title.isNotBlank(),

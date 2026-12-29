@@ -26,11 +26,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
-import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Alarm
 import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.material.icons.outlined.DeleteOutline
@@ -71,11 +71,13 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -89,6 +91,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.example.data.repository.CalendarContentState
@@ -97,6 +100,7 @@ import com.example.data.repository.CalendarSyncUiState
 import com.example.model.ItemType
 import com.example.model.TaskOrHabit
 import com.example.ui.components.ColorfulCalendarIcon
+import com.example.ui.components.PlannerItemIcons
 import com.example.ui.theme.TonnyPlannerTheme
 import com.example.ui.theme.TonnyAmber
 import com.example.ui.theme.TonnyAmberBright
@@ -355,32 +359,49 @@ fun CalendarScreen(
 
                 Spacer(modifier = Modifier.height(8.dp))
 
-                // Fixed Weekly Strip (lun–dom) with week navigation arrows and amber indicator dots
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(2.dp)
-                ) {
-                    IconButton(
-                        onClick = { onShiftWeek(-1) },
-                        modifier = Modifier
-                            .size(36.dp)
-                            .heightIn(min = 48.dp)
-                            .testTag("calendar_prev_week")
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
-                            contentDescription = "Semana anterior",
-                            tint = TonnyTextSecondary,
-                            modifier = Modifier.size(22.dp)
-                        )
-                    }
+                // Weekly Strip (lun–dom) with horizontal swipe (HorizontalPager), day circles, and amber dots
+                val basePagerIndex = 500
+                val currentWeekOffset = remember(uiState.calendarWeekAnchor, todayIso) {
+                    DateTimeUtils.weeksBetween(todayIso, uiState.calendarWeekAnchor)
+                }
+                val targetPage = (basePagerIndex + currentWeekOffset).coerceIn(0, 1000)
+                val pagerState = rememberPagerState(
+                    initialPage = targetPage,
+                    pageCount = { 1001 }
+                )
 
+                LaunchedEffect(targetPage) {
+                    if (pagerState.currentPage != targetPage) {
+                        pagerState.animateScrollToPage(targetPage)
+                    }
+                }
+
+                LaunchedEffect(pagerState) {
+                    snapshotFlow { pagerState.settledPage }.collect { settled ->
+                        val deltaWeeks = settled - targetPage
+                        if (deltaWeeks != 0) {
+                            onShiftWeek(deltaWeeks)
+                        }
+                    }
+                }
+
+                HorizontalPager(
+                    state = pagerState,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("calendar_week_pager")
+                ) { page ->
+                    val pageAnchor = remember(page, todayIso) {
+                        DateTimeUtils.addDays(todayIso, (page - basePagerIndex) * 7)
+                    }
+                    val pageWeekDays = remember(pageAnchor, todayIso) {
+                        DateTimeUtils.getWeekDays(pageAnchor, todayIso)
+                    }
                     Row(
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        weekDays.forEach { day ->
+                        pageWeekDays.forEach { day ->
                             val isSelected = day.isoDate == uiState.selectedDate
                             val hasItems = uiState.allItems.any { it.scheduledDate == day.isoDate }
 
@@ -435,21 +456,6 @@ fun CalendarScreen(
                                 )
                             }
                         }
-                    }
-
-                    IconButton(
-                        onClick = { onShiftWeek(1) },
-                        modifier = Modifier
-                            .size(36.dp)
-                            .heightIn(min = 48.dp)
-                            .testTag("calendar_next_week")
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                            contentDescription = "Semana siguiente",
-                            tint = TonnyTextSecondary,
-                            modifier = Modifier.size(22.dp)
-                        )
                     }
                 }
 
@@ -712,6 +718,7 @@ private fun CalendarTimelineItemRow(
             DashedVerticalConnector(
                 showTop = showTopLine,
                 showBottom = showBottomLine,
+                centerClearanceDp = 24.dp,
                 modifier = Modifier.fillMaxSize()
             )
             Box(
@@ -859,6 +866,7 @@ private fun CalendarNextTaskNoticeRow(
             DashedVerticalConnector(
                 showTop = showTopLine,
                 showBottom = showBottomLine,
+                centerClearanceDp = 5.dp,
                 modifier = Modifier.fillMaxSize()
             )
             Box(
@@ -909,26 +917,30 @@ private fun CalendarNextTaskNoticeRow(
 private fun DashedVerticalConnector(
     showTop: Boolean,
     showBottom: Boolean,
+    centerClearanceDp: Dp = 24.dp,
     modifier: Modifier = Modifier
 ) {
     Canvas(modifier = modifier) {
         val x = size.width / 2f
         val centerY = size.height / 2f
+        val clearancePx = centerClearanceDp.toPx()
         val pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 8f), 0f)
         val lineColor = Color(0xFF2B4A5F)
-        if (showTop) {
+        val topEnd = (centerY - clearancePx).coerceAtLeast(0f)
+        val bottomStart = (centerY + clearancePx).coerceAtMost(size.height)
+        if (showTop && topEnd > 0f) {
             drawLine(
                 color = lineColor,
                 start = Offset(x, 0f),
-                end = Offset(x, centerY),
+                end = Offset(x, topEnd),
                 strokeWidth = 3f,
                 pathEffect = pathEffect
             )
         }
-        if (showBottom) {
+        if (showBottom && bottomStart < size.height) {
             drawLine(
                 color = lineColor,
-                start = Offset(x, centerY),
+                start = Offset(x, bottomStart),
                 end = Offset(x, size.height),
                 strokeWidth = 3f,
                 pathEffect = pathEffect
@@ -945,13 +957,20 @@ private data class TimelineNodeVisual(
 )
 
 private fun resolveTimelineNodeVisual(item: TaskOrHabit, isAllDay: Boolean): TimelineNodeVisual {
+    val customIcon = PlannerItemIcons.resolve(item.iconKey)
     val lowerTitle = item.title.lowercase()
     return when {
         item.completed -> TimelineNodeVisual(
-            icon = Icons.Rounded.Check,
+            icon = customIcon ?: Icons.Rounded.Check,
             background = TonnyEmeraldSoft,
             border = TonnyEmerald.copy(alpha = 0.6f),
             tint = TonnyEmeraldBright
+        )
+        customIcon != null -> TimelineNodeVisual(
+            icon = customIcon,
+            background = if (item.type == ItemType.HABIT) TonnyEmeraldSoft else TonnyCyanSoft,
+            border = if (item.type == ItemType.HABIT) TonnyEmerald.copy(alpha = 0.5f) else TonnyCyan.copy(alpha = 0.5f),
+            tint = if (item.type == ItemType.HABIT) TonnyEmeraldBright else TonnyCyanBright
         )
         lowerTitle.contains("desconexión") || lowerTitle.contains("dormir") || lowerTitle.contains("noche") ->
             TimelineNodeVisual(
@@ -1314,12 +1333,12 @@ private fun CalendarSettingsContent(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Sincronizar con Google Calendar",
+                            text = "Conectar Google Calendar",
                             style = MaterialTheme.typography.titleSmall,
                             color = TonnyTextPrimary
                         )
                         Text(
-                            text = "Desactivar no borra tus datos locales.",
+                            text = "Solo local por ahora. Desactivar conserva tus datos.",
                             style = MaterialTheme.typography.bodySmall,
                             color = TonnyTextSecondary
                         )
@@ -1341,20 +1360,28 @@ private fun CalendarSettingsContent(
                 // Explicit connection state display
                 when (syncState.connectionState) {
                     CalendarSyncConnectionState.DISCONNECTED -> {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.CloudOff,
-                                contentDescription = null,
-                                tint = TonnyTextMuted,
-                                modifier = Modifier.size(18.dp)
-                            )
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.CloudOff,
+                                    contentDescription = null,
+                                    tint = TonnyTextMuted,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Text(
+                                    text = "Solo local",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = TonnyTextSecondary
+                                )
+                            }
                             Text(
-                                text = "Desconectado",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = TonnyTextSecondary
+                                text = "Pendiente: OAuth 2.0 (scope calendar.events), token/refresh en servidor y pull/push bidireccional.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = TonnyTextMuted
                             )
                         }
                     }
@@ -1370,7 +1397,7 @@ private fun CalendarSettingsContent(
                                 strokeWidth = 2.dp
                             )
                             Text(
-                                text = "Sincronizando...",
+                                text = "Comprobando estado local...",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = TonnyCyanBright
                             )
@@ -1378,53 +1405,60 @@ private fun CalendarSettingsContent(
                     }
 
                     CalendarSyncConnectionState.CONNECTED -> {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Column(
-                                modifier = Modifier.weight(1f),
-                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
                             ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp)
                                 ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.CloudDone,
-                                        contentDescription = null,
-                                        tint = TonnyEmeraldBright,
-                                        modifier = Modifier.size(18.dp)
-                                    )
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.CloudOff,
+                                            contentDescription = null,
+                                            tint = TonnyAmberBright,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Text(
+                                            text = "Solo local (sin OAuth real)",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = TonnyAmberBright
+                                        )
+                                    }
                                     Text(
-                                        text = "Conectado",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = TonnyEmeraldBright
+                                        text = "Última prueba local: ${syncState.lastSyncedAtLabel ?: "Reciente"}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = TonnyTextSecondary
                                     )
                                 }
-                                Text(
-                                    text = "Última sync: ${syncState.lastSyncedAtLabel ?: "Reciente"}",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = TonnyTextSecondary
-                                )
+                                OutlinedButton(
+                                    onClick = onManualSync,
+                                    modifier = Modifier.heightIn(min = 48.dp),
+                                    shape = RoundedCornerShape(12.dp),
+                                    border = BorderStroke(1.dp, TonnyCyan.copy(alpha = 0.55f))
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Sync,
+                                        contentDescription = "Probar estado",
+                                        tint = TonnyCyanBright,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text("Probar", color = TonnyCyanBright)
+                                }
                             }
-                            OutlinedButton(
-                                onClick = onManualSync,
-                                modifier = Modifier.heightIn(min = 48.dp),
-                                shape = RoundedCornerShape(12.dp),
-                                border = BorderStroke(1.dp, TonnyCyan.copy(alpha = 0.55f))
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.Sync,
-                                    contentDescription = "Sincronizar ahora",
-                                    tint = TonnyCyanBright,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text("Sincronizar", color = TonnyCyanBright)
-                            }
+                            Text(
+                                text = "Falta OAuth con scope calendar.events, token/refresh y pull/push con Google Calendar API.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = TonnyTextMuted
+                            )
                         }
                     }
 
