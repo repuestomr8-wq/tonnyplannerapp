@@ -83,7 +83,8 @@ import com.example.ui.viewmodel.TonnyPlannerUiState
 @Composable
 fun UserScreen(
     uiState: TonnyPlannerUiState,
-    onSignInOrCreateAccount: (displayName: String, email: String) -> Unit,
+    onSignInOrCreateAccount: (displayName: String, email: String, password: String, isRegister: Boolean) -> Unit,
+    onContinueWithGoogle: () -> Unit = {},
     onSignOut: () -> Unit,
     onUpdatePreferences: (use24Hour: Boolean?, voiceAutoListen: Boolean?, morningTips: Boolean?) -> Unit,
     onReopenOnboarding: () -> Unit,
@@ -354,9 +355,13 @@ fun UserScreen(
     if (showAuthSheet) {
         AuthModalBottomSheet(
             onDismiss = { showAuthSheet = false },
-            onSubmit = { name, email ->
+            onSubmit = { name, email, password, isRegister ->
                 showAuthSheet = false
-                onSignInOrCreateAccount(name, email)
+                onSignInOrCreateAccount(name, email, password, isRegister)
+            },
+            onContinueWithGoogle = {
+                showAuthSheet = false
+                onContinueWithGoogle()
             }
         )
     }
@@ -426,7 +431,8 @@ private fun SettingToggleRow(
 @Composable
 private fun AuthModalBottomSheet(
     onDismiss: () -> Unit,
-    onSubmit: (displayName: String, email: String) -> Unit
+    onSubmit: (displayName: String, email: String, password: String, isRegister: Boolean) -> Unit,
+    onContinueWithGoogle: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var isRegisterMode by remember { mutableStateOf(true) }
@@ -528,6 +534,18 @@ private fun AuthModalBottomSheet(
                 )
             )
 
+            OutlinedButton(
+                onClick = onContinueWithGoogle,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(46.dp)
+                    .testTag("auth_google_button"),
+                shape = RoundedCornerShape(14.dp),
+                border = BorderStroke(1.dp, TonnyBorderStrong)
+            ) {
+                Text("Continuar con Google", color = TonnyTextPrimary)
+            }
+
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.End
@@ -543,7 +561,7 @@ private fun AuthModalBottomSheet(
                         } else {
                             email.substringBefore("@").ifBlank { "Usuario Tonny" }
                         }
-                        onSubmit(finalName, email)
+                        onSubmit(finalName, email, password, isRegisterMode)
                     },
                     enabled = email.isNotBlank() && password.isNotBlank(),
                     modifier = Modifier.testTag("auth_submit_button"),

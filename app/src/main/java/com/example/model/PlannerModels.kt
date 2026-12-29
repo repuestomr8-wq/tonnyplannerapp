@@ -89,9 +89,11 @@ data class UserPreferences(
 
 data class UserProfileState(
     val isAuthenticated: Boolean = false,
+    val userId: String? = null,
     val displayName: String = "Explorador Tonny",
     val email: String = "",
-    val preferences: UserPreferences = UserPreferences()
+    val preferences: UserPreferences = UserPreferences(),
+    val pendingProfileSync: Boolean = false
 )
 
 data class StoredXpStats(

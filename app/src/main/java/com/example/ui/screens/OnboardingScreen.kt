@@ -39,6 +39,7 @@ import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.CenterFocusStrong
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Groups
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.rounded.Public
@@ -47,15 +48,18 @@ import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.TaskAlt
+import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material.icons.rounded.WbSunny
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
@@ -86,6 +90,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.example.R
@@ -94,6 +99,8 @@ import com.example.model.OnboardingAnswers
 import com.example.ui.components.TonnyOnboardingCharacter
 import com.example.ui.theme.TonnyAmberBright
 import com.example.ui.theme.TonnyBorder
+import com.example.ui.theme.TonnyBorderStrong
+import com.example.ui.theme.TonnyCoral
 import com.example.ui.theme.TonnyCyan
 import com.example.ui.theme.TonnyCyanBright
 import com.example.ui.theme.TonnyEmerald
@@ -101,6 +108,7 @@ import com.example.ui.theme.TonnyEmeraldBright
 import com.example.ui.theme.TonnyEmeraldSoft
 import com.example.ui.theme.TonnyCyanSoft
 import com.example.ui.theme.TonnyPurpleBright
+import com.example.ui.theme.TonnyPurpleSoft
 import com.example.ui.theme.TonnySurfaceElevated
 import com.example.ui.theme.TonnySurfaceHighlight
 import com.example.ui.theme.TonnyTextMuted
@@ -119,16 +127,21 @@ private data class OnboardingOption(
 )
 
 /**
- * Reordered 4-step Onboarding + editable micro-action closing screen:
+ * Reordered 4-step Onboarding + editable micro-action + optional cloud auth step:
  * 1) Objetivo principal
  * 2) Tiempo diario disponible (sin presiones ni rachas agresivas)
  * 3) Preferencia de captura o momento base
  * 4) ¿Cómo conociste Tonny? (final & opcional)
  * 5) Micro-acción útil: ejemplo editable para crear el primer elemento
+ * 6) Guarda tu progreso: Google Sign-In, Email/Password o continuar sin cuenta (offline-first)
  */
 @Composable
 fun OnboardingScreen(
     initialAnswers: OnboardingAnswers,
+    isAlreadyAuthenticated: Boolean = false,
+    isAuthLoading: Boolean = false,
+    authErrorMessage: String? = null,
+    onClearAuthError: () -> Unit = {},
     onComplete: (
         mainGoal: String,
         dailyMinutes: Int,
@@ -139,6 +152,30 @@ fun OnboardingScreen(
         firstItemStartTime: String?,
         firstItemEndTime: String?
     ) -> Unit,
+    onCompleteWithEmailAuth: (
+        mainGoal: String,
+        dailyMinutes: Int,
+        capturePreference: String,
+        discoverySource: String,
+        firstItemTitle: String?,
+        firstItemType: ItemType,
+        firstItemStartTime: String?,
+        firstItemEndTime: String?,
+        displayName: String,
+        email: String,
+        password: String,
+        isRegister: Boolean
+    ) -> Unit = { _, _, _, _, _, _, _, _, _, _, _, _ -> },
+    onContinueWithGoogle: (
+        mainGoal: String,
+        dailyMinutes: Int,
+        capturePreference: String,
+        discoverySource: String,
+        firstItemTitle: String?,
+        firstItemType: ItemType,
+        firstItemStartTime: String?,
+        firstItemEndTime: String?
+    ) -> Unit = { _, _, _, _, _, _, _, _ -> },
     onSkip: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -157,6 +194,13 @@ fun OnboardingScreen(
     var firstType by remember { mutableStateOf(ItemType.TASK) }
     var firstStart by remember { mutableStateOf("09:00") }
     var firstEnd by remember { mutableStateOf("09:30") }
+
+    // Final optional auth step state (step 5)
+    var isRegisterMode by remember { mutableStateOf(true) }
+    var authDisplayName by remember { mutableStateOf("") }
+    var authEmail by remember { mutableStateOf("") }
+    var authPassword by remember { mutableStateOf("") }
+    var localValidationError by remember { mutableStateOf<String?>(null) }
 
     // Layered Tonny TTS + silent visual talking fallback
     var isTtsReady by remember { mutableStateOf(false) }
@@ -213,7 +257,7 @@ fun OnboardingScreen(
         }
     }
 
-    val totalSteps = 5
+    val totalSteps = 6
     val progress = (stepIndex + 1).toFloat() / totalSteps.toFloat()
 
     val questionText = when (stepIndex) {
@@ -221,7 +265,8 @@ fun OnboardingScreen(
         1 -> "¿Cuánto tiempo diario se siente cómodo para ti? Sin presiones ni rachas."
         2 -> "¿Cómo prefieres capturar y organizar tu día?"
         3 -> "¿Cómo conociste Tonny? (Opcional)"
-        else -> "¡Listo! Empecemos con tu primer elemento editable:"
+        4 -> "¡Listo! Empecemos con tu primer elemento editable:"
+        else -> "Guarda tu progreso"
     }
 
     // Read each question aloud with TTS, falling back to a brief visual talking cycle if TTS is unavailable
@@ -293,7 +338,8 @@ fun OnboardingScreen(
 
     val isContinueEnabled = when (stepIndex) {
         3 -> true // Optional discovery source!
-        4 -> true // Can save edited item or enter straight away
+        4 -> true // Can save edited item or move to final auth step
+        5 -> if (isAlreadyAuthenticated) true else !isAuthLoading && authEmail.isNotBlank() && authPassword.isNotBlank()
         else -> currentSelection.isNotBlank()
     }
 
@@ -302,7 +348,11 @@ fun OnboardingScreen(
             .fillMaxSize()
             .testTag("onboarding_screen")
     ) {
-        val tonnySize = if (maxHeight < 680.dp) 150.dp else 195.dp
+        val tonnySize = when {
+            stepIndex == 5 -> if (maxHeight < 680.dp) 82.dp else 112.dp
+            maxHeight < 680.dp -> 150.dp
+            else -> 195.dp
+        }
 
         // Back layer: Scenic forest image with blur applied ONLY to the background
         Image(
@@ -412,16 +462,36 @@ fun OnboardingScreen(
                     1 -> "¿Cuánto tiempo diario se siente cómodo para ti? Sin presiones ni rachas."
                     2 -> "¿Cómo prefieres capturar y organizar tu día?"
                     3 -> "¿Cómo conociste Tonny? (Opcional)"
-                    else -> "¡Listo! Empecemos con tu primer elemento editable:"
+                    4 -> "¡Listo! Empecemos con tu primer elemento editable:"
+                    else -> "Guarda tu progreso"
                 }
-                Text(
-                    text = animatedQuestion,
-                    style = MaterialTheme.typography.headlineSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = TonnyTextPrimary,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.fillMaxWidth()
-                )
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text(
+                        text = animatedQuestion,
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = TonnyTextPrimary,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    if (targetStep == 5) {
+                        Text(
+                            text = if (isAlreadyAuthenticated) {
+                                "Tu cuenta ya está conectada. Todo se sincronizará al entrar."
+                            } else {
+                                "Sincroniza tu cuenta en la nube o usa Tonny offline por ahora."
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TonnyTextSecondary,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                }
             }
 
             Spacer(modifier = Modifier.height(14.dp))
@@ -455,8 +525,8 @@ fun OnboardingScreen(
                         )
                     }
                 }
-            } else {
-                // Final Step: Useful editable micro-action card
+            } else if (stepIndex == 4) {
+                // Step 5: Useful editable micro-action card
                 Column(
                     modifier = Modifier
                         .weight(1f)
@@ -562,6 +632,214 @@ fun OnboardingScreen(
                         modifier = Modifier.padding(horizontal = 4.dp)
                     )
                 }
+            } else {
+                // Final Step (stepIndex == 5): Optional Account Sign-In / Sign-Up or continue offline
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    if (isAlreadyAuthenticated) {
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(20.dp),
+                            color = Color(0xD910212D),
+                            border = BorderStroke(1.dp, TonnyEmerald.copy(alpha = 0.55f))
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(18.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.VerifiedUser,
+                                    contentDescription = null,
+                                    tint = TonnyEmeraldBright,
+                                    modifier = Modifier.size(28.dp)
+                                )
+                                Column {
+                                    Text(
+                                        text = "Sesión conectada",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        color = TonnyTextPrimary
+                                    )
+                                    Text(
+                                        text = "Tus respuestas se guardarán en local y se respaldarán en Supabase.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = TonnyTextSecondary
+                                    )
+                                }
+                            }
+                        }
+                    } else {
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(20.dp),
+                            color = Color(0xD910212D),
+                            border = BorderStroke(1.dp, TonnyBorderStrong)
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                OutlinedButton(
+                                    onClick = {
+                                        localValidationError = null
+                                        onClearAuthError()
+                                        onContinueWithGoogle(
+                                            selectedGoal.ifBlank { "Organizar tareas" },
+                                            selectedMinutes.toIntOrNull() ?: 15,
+                                            selectedCapture.ifBlank { "Mixto tranquilo" },
+                                            selectedSource,
+                                            firstTitle.takeIf { it.isNotBlank() },
+                                            firstType,
+                                            firstStart.takeIf { it.isNotBlank() },
+                                            firstEnd.takeIf { it.isNotBlank() }
+                                        )
+                                    },
+                                    enabled = !isAuthLoading,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(48.dp)
+                                        .testTag("onboarding_google_auth_button"),
+                                    shape = RoundedCornerShape(14.dp),
+                                    border = BorderStroke(1.dp, TonnyCyan.copy(alpha = 0.65f))
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Public,
+                                        contentDescription = null,
+                                        tint = TonnyCyanBright,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = "Continuar con Google",
+                                        color = TonnyTextPrimary,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    FilterChip(
+                                        selected = isRegisterMode,
+                                        onClick = {
+                                            isRegisterMode = true
+                                            localValidationError = null
+                                            onClearAuthError()
+                                        },
+                                        label = { Text("Registrarse") },
+                                        colors = FilterChipDefaults.filterChipColors(
+                                            selectedContainerColor = TonnyCyanSoft,
+                                            selectedLabelColor = TonnyCyanBright
+                                        )
+                                    )
+                                    FilterChip(
+                                        selected = !isRegisterMode,
+                                        onClick = {
+                                            isRegisterMode = false
+                                            localValidationError = null
+                                            onClearAuthError()
+                                        },
+                                        label = { Text("Iniciar sesión") },
+                                        colors = FilterChipDefaults.filterChipColors(
+                                            selectedContainerColor = TonnyPurpleSoft,
+                                            selectedLabelColor = TonnyPurpleBright
+                                        )
+                                    )
+                                }
+
+                                if (isRegisterMode) {
+                                    OutlinedTextField(
+                                        value = authDisplayName,
+                                        onValueChange = {
+                                            authDisplayName = it
+                                            localValidationError = null
+                                        },
+                                        label = { Text("Nombre o apodo (opcional)") },
+                                        singleLine = true,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .testTag("onboarding_auth_name_input"),
+                                        shape = RoundedCornerShape(12.dp),
+                                        colors = OutlinedTextFieldDefaults.colors(
+                                            focusedBorderColor = TonnyCyan,
+                                            unfocusedBorderColor = TonnyBorder,
+                                            focusedTextColor = TonnyTextPrimary,
+                                            unfocusedTextColor = TonnyTextPrimary
+                                        )
+                                    )
+                                }
+
+                                OutlinedTextField(
+                                    value = authEmail,
+                                    onValueChange = {
+                                        authEmail = it
+                                        localValidationError = null
+                                        onClearAuthError()
+                                    },
+                                    label = { Text("Correo electrónico") },
+                                    singleLine = true,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("onboarding_auth_email_input"),
+                                    shape = RoundedCornerShape(12.dp),
+                                    colors = OutlinedTextFieldDefaults.colors(
+                                        focusedBorderColor = TonnyCyan,
+                                        unfocusedBorderColor = TonnyBorder,
+                                        focusedTextColor = TonnyTextPrimary,
+                                        unfocusedTextColor = TonnyTextPrimary
+                                    )
+                                )
+
+                                OutlinedTextField(
+                                    value = authPassword,
+                                    onValueChange = {
+                                        authPassword = it
+                                        localValidationError = null
+                                        onClearAuthError()
+                                    },
+                                    label = { Text("Contraseña") },
+                                    singleLine = true,
+                                    visualTransformation = PasswordVisualTransformation(),
+                                    leadingIcon = {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Lock,
+                                            contentDescription = null,
+                                            tint = TonnyTextMuted,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("onboarding_auth_password_input"),
+                                    shape = RoundedCornerShape(12.dp),
+                                    colors = OutlinedTextFieldDefaults.colors(
+                                        focusedBorderColor = TonnyCyan,
+                                        unfocusedBorderColor = TonnyBorder,
+                                        focusedTextColor = TonnyTextPrimary,
+                                        unfocusedTextColor = TonnyTextPrimary
+                                    )
+                                )
+
+                                val displayError = localValidationError ?: authErrorMessage
+                                if (!displayError.isNullOrBlank()) {
+                                    Text(
+                                        text = displayError,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = TonnyCoral,
+                                        modifier = Modifier.testTag("onboarding_auth_error_text")
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
             }
 
             // Bottom anchored Tonny character with clean margin above the CONTINUAR button
@@ -589,17 +867,50 @@ fun OnboardingScreen(
                             stepIndex = 4
                         }
                         stepIndex == 4 -> {
-                            ttsManager.stop()
-                            onComplete(
-                                selectedGoal.ifBlank { "Organizar tareas" },
-                                selectedMinutes.toIntOrNull() ?: 15,
-                                selectedCapture.ifBlank { "Mixto tranquilo" },
-                                selectedSource,
-                                firstTitle.takeIf { it.isNotBlank() },
-                                firstType,
-                                firstStart.takeIf { it.isNotBlank() },
-                                firstEnd.takeIf { it.isNotBlank() }
-                            )
+                            stepIndex = 5
+                        }
+                        stepIndex == 5 -> {
+                            if (isAlreadyAuthenticated) {
+                                ttsManager.stop()
+                                onComplete(
+                                    selectedGoal.ifBlank { "Organizar tareas" },
+                                    selectedMinutes.toIntOrNull() ?: 15,
+                                    selectedCapture.ifBlank { "Mixto tranquilo" },
+                                    selectedSource,
+                                    firstTitle.takeIf { it.isNotBlank() },
+                                    firstType,
+                                    firstStart.takeIf { it.isNotBlank() },
+                                    firstEnd.takeIf { it.isNotBlank() }
+                                )
+                            } else {
+                                val trimmedEmail = authEmail.trim()
+                                when {
+                                    !trimmedEmail.contains("@") || !trimmedEmail.contains(".") -> {
+                                        localValidationError = "Ingresa un correo electrónico válido."
+                                    }
+                                    isRegisterMode && authPassword.length < 6 -> {
+                                        localValidationError = "La contraseña debe tener al menos 6 caracteres."
+                                    }
+                                    else -> {
+                                        localValidationError = null
+                                        ttsManager.stop()
+                                        onCompleteWithEmailAuth(
+                                            selectedGoal.ifBlank { "Organizar tareas" },
+                                            selectedMinutes.toIntOrNull() ?: 15,
+                                            selectedCapture.ifBlank { "Mixto tranquilo" },
+                                            selectedSource,
+                                            firstTitle.takeIf { it.isNotBlank() },
+                                            firstType,
+                                            firstStart.takeIf { it.isNotBlank() },
+                                            firstEnd.takeIf { it.isNotBlank() },
+                                            authDisplayName,
+                                            trimmedEmail,
+                                            authPassword,
+                                            isRegisterMode
+                                        )
+                                    }
+                                }
+                            }
                         }
                         else -> stepIndex += 1
                     }
@@ -611,25 +922,69 @@ fun OnboardingScreen(
                     .testTag("onboarding_continue_button"),
                 shape = RoundedCornerShape(16.dp),
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = if (stepIndex == 4) TonnyEmerald else TonnyCyan,
-                    contentColor = if (stepIndex == 4) Color(0xFF062112) else Color.White,
+                    containerColor = if (stepIndex == 5) TonnyEmerald else TonnyCyan,
+                    contentColor = if (stepIndex == 5) Color(0xFF062112) else Color.White,
                     disabledContainerColor = TonnySurfaceHighlight,
                     disabledContentColor = TonnyTextMuted
                 )
             ) {
-                if (stepIndex == 4) {
+                if (stepIndex == 5 && isAuthLoading) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(18.dp),
+                        strokeWidth = 2.dp,
+                        color = Color(0xFF062112)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                } else if (stepIndex == 5) {
                     Icon(Icons.Rounded.CheckCircle, null, modifier = Modifier.size(19.dp))
                     Spacer(modifier = Modifier.width(6.dp))
                 }
                 Text(
                     text = when (stepIndex) {
                         3 -> if (selectedSource.isBlank()) "SALTAR Y CONTINUAR" else "CONTINUAR"
-                        4 -> "GUARDAR Y EMPEZAR"
+                        4 -> "CONTINUAR"
+                        5 -> when {
+                            isAlreadyAuthenticated -> "GUARDAR Y EMPEZAR"
+                            isAuthLoading -> "CONECTANDO..."
+                            isRegisterMode -> "REGISTRARME Y EMPEZAR"
+                            else -> "INICIAR SESIÓN Y EMPEZAR"
+                        }
                         else -> "CONTINUAR"
                     },
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.Bold
                 )
+            }
+
+            if (stepIndex == 5 && !isAlreadyAuthenticated) {
+                TextButton(
+                    onClick = {
+                        localValidationError = null
+                        onClearAuthError()
+                        ttsManager.stop()
+                        onComplete(
+                            selectedGoal.ifBlank { "Organizar tareas" },
+                            selectedMinutes.toIntOrNull() ?: 15,
+                            selectedCapture.ifBlank { "Mixto tranquilo" },
+                            selectedSource,
+                            firstTitle.takeIf { it.isNotBlank() },
+                            firstType,
+                            firstStart.takeIf { it.isNotBlank() },
+                            firstEnd.takeIf { it.isNotBlank() }
+                        )
+                    },
+                    enabled = !isAuthLoading,
+                    modifier = Modifier
+                        .align(Alignment.CenterHorizontally)
+                        .padding(top = 2.dp)
+                        .testTag("onboarding_continue_without_account_button")
+                ) {
+                    Text(
+                        text = "Continuar sin cuenta",
+                        color = TonnyTextSecondary,
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                }
             }
         }
     }

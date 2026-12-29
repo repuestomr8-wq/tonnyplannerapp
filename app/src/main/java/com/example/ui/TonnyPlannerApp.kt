@@ -275,6 +275,7 @@ fun TonnyPlannerApp(
                             UserScreen(
                                 uiState = uiState,
                                 onSignInOrCreateAccount = viewModel::signInOrCreateAccount,
+                                onContinueWithGoogle = viewModel::startGoogleSignIn,
                                 onSignOut = viewModel::signOut,
                                 onUpdatePreferences = viewModel::updateUserPreferences,
                                 onReopenOnboarding = viewModel::reopenOnboarding
@@ -285,11 +286,17 @@ fun TonnyPlannerApp(
             }
         }
 
-        // Initial Onboarding Flow (reordered 4 steps + editable first-item micro-action)
+        // Initial Onboarding Flow (4 questions + editable first-item + optional auth step)
         if (uiState.isOnboardingVisible) {
             OnboardingScreen(
                 initialAnswers = uiState.onboarding,
+                isAlreadyAuthenticated = uiState.userProfile.isAuthenticated,
+                isAuthLoading = uiState.isAuthLoading,
+                authErrorMessage = uiState.authErrorMessage,
+                onClearAuthError = viewModel::clearAuthError,
                 onComplete = viewModel::completeOnboarding,
+                onCompleteWithEmailAuth = viewModel::completeOnboardingWithEmailAuth,
+                onContinueWithGoogle = viewModel::completeOnboardingAndStartGoogleSignIn,
                 onSkip = viewModel::skipOnboarding
             )
         }
