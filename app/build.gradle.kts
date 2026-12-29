@@ -1,4 +1,21 @@
 import com.google.gms.googleservices.GoogleServicesPlugin.MissingGoogleServicesStrategy
+import java.util.Properties
+
+val localEnvProps = Properties().apply {
+  val envFile = rootProject.file(".env")
+  if (envFile.isFile) {
+    envFile.inputStream().use { load(it) }
+  }
+}
+
+fun resolveQuotedBuildConfigString(key: String): String {
+  val raw = (System.getenv(key) ?: localEnvProps.getProperty(key)).orEmpty()
+    .trim()
+    .removeSurrounding("\"")
+    .removeSurrounding("'")
+  val escaped = raw.replace("\\", "\\\\").replace("\"", "\\\"")
+  return "\"$escaped\""
+}
 
 plugins {
   alias(libs.plugins.android.application)
@@ -18,6 +35,9 @@ android {
     targetSdk = 36
     versionCode = 1
     versionName = "1.0"
+
+    buildConfigField("String", "SUPABASE_URL", resolveQuotedBuildConfigString("SUPABASE_URL"))
+    buildConfigField("String", "SUPABASE_ANON_KEY", resolveQuotedBuildConfigString("SUPABASE_ANON_KEY"))
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
@@ -76,6 +96,9 @@ secrets {
   propertiesFileName = ".env"
   defaultPropertiesFileName = ".env.example"
   ignoreList.add("FIREBASE_APPCHECK_DEBUG_TOKEN")
+  // Managed manually via buildConfigField above so empty/missing values always compile as "".
+  ignoreList.add("SUPABASE_URL")
+  ignoreList.add("SUPABASE_ANON_KEY")
 }
 
 googleServices { missingGoogleServicesStrategy = MissingGoogleServicesStrategy.WARN }
