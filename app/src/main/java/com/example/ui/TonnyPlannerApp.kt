@@ -275,6 +275,7 @@ fun TonnyPlannerApp(
                             UserScreen(
                                 uiState = uiState,
                                 onSignInOrCreateAccount = viewModel::signInOrCreateAccount,
+                                onContinueWithGoogle = viewModel::startGoogleSignIn,
                                 onSignOut = viewModel::signOut,
                                 onUpdatePreferences = viewModel::updateUserPreferences,
                                 onReopenOnboarding = viewModel::reopenOnboarding

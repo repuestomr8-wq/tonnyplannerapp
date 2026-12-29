@@ -1,11 +1,22 @@
 package com.example.ui.viewmodel
 
 import android.app.Application
+import android.content.Intent
+import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.local.TonnyDatabase
 import com.example.data.local.UserPreferencesStore
 import com.example.data.remote.MockAntigravityPlannerService
+import com.example.data.remote.supabase.SupabaseAuthResult
+import com.example.data.remote.supabase.SupabaseAuthService
+import com.example.data.remote.supabase.SupabaseAuthSession
+import com.example.data.remote.supabase.SupabaseCalendarCloudAdapter
+import com.example.data.remote.supabase.SupabaseConfig
+import com.example.data.remote.supabase.SupabaseDeepLinkBus
+import com.example.data.remote.supabase.SupabaseOAuthCallbackResult
+import com.example.data.remote.supabase.SupabasePostgrestAdapter
+import com.example.data.remote.supabase.buildSupabaseUserProfileDto
 import com.example.data.repository.CalendarContentState
 import com.example.data.repository.CalendarSyncConnectionState
 import com.example.data.repository.CalendarSyncRepository
@@ -114,10 +125,21 @@ data class TonnyPlannerUiState(
 
 class TonnyPlannerViewModel(application: Application) : AndroidViewModel(application) {
 
+    private val preferencesStore = UserPreferencesStore(application)
+
     private val storageService: TonnyStorageService = TonnyPlannerRepository(
         dao = TonnyDatabase.getInstance(application).taskOrHabitDao(),
-        preferencesStore = UserPreferencesStore(application),
+        preferencesStore = preferencesStore,
         remoteService = MockAntigravityPlannerService()
+    )
+
+    private val supabaseConfig: SupabaseConfig = SupabaseConfig.fromBuildConfig()
+    private val supabaseAuthService: SupabaseAuthService = SupabaseAuthService(supabaseConfig)
+    @Volatile
+    private var activeSupabaseSession: SupabaseAuthSession? = null
+    private val supabaseCloudAdapter: SupabaseCalendarCloudAdapter = SupabasePostgrestAdapter(
+        config = supabaseConfig,
+        accessTokenProvider = { activeSupabaseSession?.accessToken }
     )
 
     private val calendarSyncRepository: CalendarSyncRepository = MockCalendarSyncRepository()
@@ -130,6 +152,11 @@ class TonnyPlannerViewModel(application: Application) : AndroidViewModel(applica
     private var fallbackSpeakJob: Job? = null
 
     init {
+        viewModelScope.launch {
+            SupabaseDeepLinkBus.callbacks.collect { uri ->
+                handleAuthDeepLink(uri)
+            }
+        }
         viewModelScope.launch {
             storageService.initializeLocalData(DateTimeUtils.todayIso())
             combine(
@@ -270,6 +297,8 @@ class TonnyPlannerViewModel(application: Application) : AndroidViewModel(applica
                     }
                 )
             }
+            // Offline-first: local write already finished above; sync to Supabase asynchronously.
+            syncUserProfileToCloud()
         }
     }
 
@@ -296,33 +325,177 @@ class TonnyPlannerViewModel(application: Application) : AndroidViewModel(applica
         _uiState.update { it.copy(isOnboardingVisible = true) }
     }
 
-    // --- User Profile & Settings ---
+    // --- User Profile, Supabase Auth & Settings ---
 
-    fun signInOrCreateAccount(displayName: String, email: String) {
+    fun signInOrCreateAccount(
+        displayName: String,
+        email: String,
+        password: String = "",
+        isRegister: Boolean = true
+    ) {
         val cleanName = displayName.trim().ifEmpty { "Explorador Tonny" }
         val cleanEmail = email.trim()
         viewModelScope.launch {
-            val updated = _uiState.value.userProfile.copy(
-                isAuthenticated = true,
-                displayName = cleanName,
-                email = cleanEmail
-            )
-            storageService.saveUserProfile(updated)
+            if (!supabaseConfig.isConfigured || password.isBlank()) {
+                val updated = _uiState.value.userProfile.copy(
+                    isAuthenticated = true,
+                    displayName = cleanName,
+                    email = cleanEmail,
+                    pendingProfileSync = true
+                )
+                storageService.saveUserProfile(updated)
+                _uiState.update {
+                    it.copy(
+                        userProfile = updated,
+                        feedbackBanner = if (!supabaseConfig.isConfigured) {
+                            "Sesión local como $cleanName (Supabase no configurado)"
+                        } else {
+                            "Sesión iniciada como $cleanName"
+                        }
+                    )
+                }
+                return@launch
+            }
+
+            val result = if (isRegister) {
+                supabaseAuthService.signUpWithEmail(cleanEmail, password, cleanName)
+            } else {
+                supabaseAuthService.signInWithEmail(cleanEmail, password)
+            }
+
+            when (result) {
+                is SupabaseAuthResult.Authenticated -> {
+                    activeSupabaseSession = result.session
+                    val resolvedName = result.session.user.displayName
+                        ?.takeIf { it.isNotBlank() }
+                        ?: cleanName
+                    val updated = _uiState.value.userProfile.copy(
+                        isAuthenticated = true,
+                        userId = result.session.user.id,
+                        displayName = resolvedName,
+                        email = result.session.user.email.ifBlank { cleanEmail },
+                        pendingProfileSync = false
+                    )
+                    storageService.saveUserProfile(updated)
+                    _uiState.update {
+                        it.copy(
+                            userProfile = updated,
+                            feedbackBanner = if (isRegister) {
+                                "Cuenta creada y sincronizada: $resolvedName"
+                            } else {
+                                "Sesión iniciada como $resolvedName"
+                            }
+                        )
+                    }
+                    pullAndMergeUserProfileFromCloud(result.session.user.id)
+                    syncUserProfileToCloud()
+                }
+                is SupabaseAuthResult.ConfirmationRequired -> {
+                    _uiState.update {
+                        it.copy(feedbackBanner = result.message)
+                    }
+                }
+                is SupabaseAuthResult.Error -> {
+                    _uiState.update {
+                        it.copy(feedbackBanner = result.message)
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * Hook ready for Google Sign-In via Supabase OAuth (`tonnyplanner://auth/callback`).
+     * Requires enabling the Google provider in Supabase Dashboard and configuring OAuth credentials
+     * in Google Cloud Console.
+     */
+    fun startGoogleSignIn() {
+        val oauthUrl = supabaseAuthService.buildGoogleOAuthUrl()
+        if (oauthUrl == null) {
             _uiState.update {
                 it.copy(
-                    userProfile = updated,
-                    feedbackBanner = "Sesión iniciada como $cleanName"
+                    feedbackBanner = "Configura SUPABASE_URL y SUPABASE_ANON_KEY en .env para activar Google Sign-In."
                 )
+            }
+            return
+        }
+        runCatching {
+            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(oauthUrl)).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            getApplication<Application>().startActivity(intent)
+        }.onFailure {
+            _uiState.update {
+                it.copy(feedbackBanner = "No se pudo abrir el navegador para Google Sign-In.")
+            }
+        }
+    }
+
+    fun handleAuthDeepLink(uri: Uri) {
+        viewModelScope.launch {
+            when (val parsed = supabaseAuthService.parseOAuthCallbackUri(uri)) {
+                is SupabaseOAuthCallbackResult.SessionTokens -> {
+                    val userResult = supabaseAuthService.fetchCurrentUser(parsed.accessToken)
+                    userResult.onSuccess { user ->
+                        activeSupabaseSession = SupabaseAuthSession(
+                            accessToken = parsed.accessToken,
+                            refreshToken = parsed.refreshToken,
+                            expiresInSeconds = parsed.expiresInSeconds,
+                            user = user
+                        )
+                        val resolvedName = user.displayName
+                            ?.takeIf { it.isNotBlank() }
+                            ?: user.email.substringBefore("@").ifBlank { "Usuario Tonny" }
+                        val updated = _uiState.value.userProfile.copy(
+                            isAuthenticated = true,
+                            userId = user.id,
+                            displayName = resolvedName,
+                            email = user.email,
+                            pendingProfileSync = false
+                        )
+                        storageService.saveUserProfile(updated)
+                        _uiState.update {
+                            it.copy(
+                                userProfile = updated,
+                                feedbackBanner = "Sesión iniciada con Google como $resolvedName"
+                            )
+                        }
+                        pullAndMergeUserProfileFromCloud(user.id)
+                        syncUserProfileToCloud()
+                    }.onFailure { err ->
+                        _uiState.update {
+                            it.copy(
+                                feedbackBanner = err.message ?: "No se pudo obtener la sesión de Google."
+                            )
+                        }
+                    }
+                }
+                is SupabaseOAuthCallbackResult.AuthorizationCode -> {
+                    // Ready for PKCE code exchange when enabled in Supabase Auth settings.
+                    _uiState.update {
+                        it.copy(
+                            feedbackBanner = "Código OAuth recibido. Completa el intercambio PKCE para finalizar."
+                        )
+                    }
+                }
+                is SupabaseOAuthCallbackResult.Error -> {
+                    _uiState.update { it.copy(feedbackBanner = parsed.message) }
+                }
             }
         }
     }
 
     fun signOut() {
         viewModelScope.launch {
+            val currentToken = activeSupabaseSession?.accessToken
+            activeSupabaseSession = null
+            supabaseAuthService.signOut(currentToken)
             val updated = _uiState.value.userProfile.copy(
                 isAuthenticated = false,
+                userId = null,
                 displayName = "Explorador Tonny",
-                email = ""
+                email = "",
+                pendingProfileSync = false
             )
             storageService.saveUserProfile(updated)
             _uiState.update {
@@ -331,6 +504,80 @@ class TonnyPlannerViewModel(application: Application) : AndroidViewModel(applica
                     feedbackBanner = "Sesión cerrada"
                 )
             }
+        }
+    }
+
+    fun syncUserProfileToCloud() {
+        viewModelScope.launch {
+            val session = activeSupabaseSession
+            val userId = session?.user?.id ?: _uiState.value.userProfile.userId
+            if (!supabaseConfig.isConfigured || session == null || userId.isNullOrBlank()) {
+                preferencesStore.setPendingProfileSync(true)
+                return@launch
+            }
+            val current = _uiState.value
+            val xpStats = preferencesStore.getXpStatsOnce()
+            val dto = buildSupabaseUserProfileDto(
+                userId = userId,
+                profile = current.userProfile.copy(userId = userId),
+                onboarding = current.onboarding,
+                xpStats = xpStats,
+                focusedMinutesBonus = current.metrics.focusedMinutesTotal
+            )
+            val pushResult = supabaseCloudAdapter.pushUserProfile(dto)
+            if (pushResult.isSuccess) {
+                preferencesStore.setPendingProfileSync(false)
+            } else {
+                preferencesStore.setPendingProfileSync(true)
+            }
+        }
+    }
+
+    private suspend fun pullAndMergeUserProfileFromCloud(userId: String) {
+        if (!supabaseConfig.isConfigured || activeSupabaseSession == null) return
+        val remote = supabaseCloudAdapter.pullUserProfile(userId).getOrNull() ?: return
+        val current = _uiState.value
+        val mergedOnboarding = if (!current.onboarding.completed && remote.onboardingCompleted) {
+            OnboardingAnswers(
+                mainGoal = remote.mainGoal,
+                dailyMinutes = remote.dailyMinutes,
+                capturePreference = remote.capturePreference,
+                discoverySource = remote.discoverySource,
+                completed = true
+            ).also { storageService.saveOnboarding(it) }
+        } else {
+            current.onboarding
+        }
+        val mergedProfile = current.userProfile.copy(
+            isAuthenticated = true,
+            userId = userId,
+            displayName = remote.displayName.ifBlank { current.userProfile.displayName },
+            email = remote.email.ifBlank { current.userProfile.email },
+            preferences = current.userProfile.preferences.copy(
+                use24HourFormat = remote.use24HourFormat,
+                voiceAutoListenEnabled = remote.voiceAutoListenEnabled,
+                morningBonusTipsEnabled = remote.morningBonusTipsEnabled,
+                calendarNotificationsEnabled = remote.calendarNotificationsEnabled
+            ),
+            pendingProfileSync = false
+        )
+        storageService.saveUserProfile(mergedProfile)
+        preferencesStore.applyRemoteXpAndFocusIfNewer(
+            focusedMinutesBonus = remote.focusedMinutesBonus,
+            totalXp = remote.totalXp,
+            xpInitialized = remote.xpInitialized,
+            lastHabitResetDate = remote.lastHabitResetDate,
+            archivedMorningCompletions = remote.archivedMorningCompletions,
+            archivedBaseCompletions = remote.archivedBaseCompletions,
+            archivedMorningXp = remote.archivedMorningXp,
+            archivedBaseXp = remote.archivedBaseXp
+        )
+        _uiState.update {
+            it.copy(
+                onboarding = mergedOnboarding,
+                isOnboardingVisible = if (mergedOnboarding.completed) false else it.isOnboardingVisible,
+                userProfile = mergedProfile
+            )
         }
     }
 
@@ -351,6 +598,7 @@ class TonnyPlannerViewModel(application: Application) : AndroidViewModel(applica
             val updated = current.copy(preferences = updatedPrefs)
             storageService.saveUserProfile(updated)
             _uiState.update { it.copy(userProfile = updated) }
+            syncUserProfileToCloud()
         }
     }
 

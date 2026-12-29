@@ -30,8 +30,10 @@ class UserPreferencesStore(private val context: Context) {
         val DISCOVERY_SOURCE = stringPreferencesKey("discovery_source")
 
         val IS_AUTHENTICATED = booleanPreferencesKey("is_authenticated")
+        val USER_ID = stringPreferencesKey("supabase_user_id")
         val DISPLAY_NAME = stringPreferencesKey("display_name")
         val EMAIL = stringPreferencesKey("email")
+        val PENDING_PROFILE_SYNC = booleanPreferencesKey("pending_profile_sync")
 
         val USE_24_HOUR = booleanPreferencesKey("use_24_hour")
         val VOICE_AUTO_LISTEN = booleanPreferencesKey("voice_auto_listen")
@@ -62,6 +64,7 @@ class UserPreferencesStore(private val context: Context) {
     val userProfileFlow: Flow<UserProfileState> = context.tonnyPrefsDataStore.data.map { prefs ->
         UserProfileState(
             isAuthenticated = prefs[Keys.IS_AUTHENTICATED] ?: false,
+            userId = prefs[Keys.USER_ID]?.takeIf { it.isNotBlank() },
             displayName = prefs[Keys.DISPLAY_NAME] ?: "Explorador Tonny",
             email = prefs[Keys.EMAIL].orEmpty(),
             preferences = UserPreferences(
@@ -69,7 +72,8 @@ class UserPreferencesStore(private val context: Context) {
                 voiceAutoListenEnabled = prefs[Keys.VOICE_AUTO_LISTEN] ?: true,
                 morningBonusTipsEnabled = prefs[Keys.MORNING_BONUS_TIPS] ?: true,
                 calendarNotificationsEnabled = prefs[Keys.CALENDAR_NOTIFICATIONS] ?: false
-            )
+            ),
+            pendingProfileSync = prefs[Keys.PENDING_PROFILE_SYNC] ?: false
         )
     }
 
@@ -167,12 +171,65 @@ class UserPreferencesStore(private val context: Context) {
     suspend fun saveUserProfile(profile: UserProfileState) {
         context.tonnyPrefsDataStore.edit { prefs ->
             prefs[Keys.IS_AUTHENTICATED] = profile.isAuthenticated
+            if (!profile.userId.isNullOrBlank()) {
+                prefs[Keys.USER_ID] = profile.userId
+            } else {
+                prefs.remove(Keys.USER_ID)
+            }
             prefs[Keys.DISPLAY_NAME] = profile.displayName
             prefs[Keys.EMAIL] = profile.email
             prefs[Keys.USE_24_HOUR] = profile.preferences.use24HourFormat
             prefs[Keys.VOICE_AUTO_LISTEN] = profile.preferences.voiceAutoListenEnabled
             prefs[Keys.MORNING_BONUS_TIPS] = profile.preferences.morningBonusTipsEnabled
             prefs[Keys.CALENDAR_NOTIFICATIONS] = profile.preferences.calendarNotificationsEnabled
+            prefs[Keys.PENDING_PROFILE_SYNC] = profile.pendingProfileSync
+        }
+    }
+
+    suspend fun setPendingProfileSync(pending: Boolean) {
+        context.tonnyPrefsDataStore.edit { prefs ->
+            prefs[Keys.PENDING_PROFILE_SYNC] = pending
+        }
+    }
+
+    suspend fun applyRemoteXpAndFocusIfNewer(
+        focusedMinutesBonus: Int,
+        totalXp: Int,
+        xpInitialized: Boolean,
+        lastHabitResetDate: String?,
+        archivedMorningCompletions: Int,
+        archivedBaseCompletions: Int,
+        archivedMorningXp: Int,
+        archivedBaseXp: Int
+    ) {
+        context.tonnyPrefsDataStore.edit { prefs ->
+            val currentFocus = prefs[Keys.FOCUSED_MINUTES_BONUS] ?: 0
+            if (focusedMinutesBonus > currentFocus) {
+                prefs[Keys.FOCUSED_MINUTES_BONUS] = focusedMinutesBonus
+            }
+            val currentXp = prefs[Keys.TOTAL_XP] ?: 0
+            if (xpInitialized && totalXp >= currentXp) {
+                prefs[Keys.TOTAL_XP] = totalXp.coerceAtLeast(0)
+                prefs[Keys.XP_INITIALIZED] = true
+            }
+            if (!lastHabitResetDate.isNullOrBlank()) {
+                val localReset = prefs[Keys.LAST_HABIT_RESET_DATE].orEmpty()
+                if (lastHabitResetDate >= localReset) {
+                    prefs[Keys.LAST_HABIT_RESET_DATE] = lastHabitResetDate
+                }
+            }
+            if (archivedMorningCompletions > (prefs[Keys.ARCHIVED_MORNING_COMPLETIONS] ?: 0)) {
+                prefs[Keys.ARCHIVED_MORNING_COMPLETIONS] = archivedMorningCompletions
+            }
+            if (archivedBaseCompletions > (prefs[Keys.ARCHIVED_BASE_COMPLETIONS] ?: 0)) {
+                prefs[Keys.ARCHIVED_BASE_COMPLETIONS] = archivedBaseCompletions
+            }
+            if (archivedMorningXp > (prefs[Keys.ARCHIVED_MORNING_XP] ?: 0)) {
+                prefs[Keys.ARCHIVED_MORNING_XP] = archivedMorningXp
+            }
+            if (archivedBaseXp > (prefs[Keys.ARCHIVED_BASE_XP] ?: 0)) {
+                prefs[Keys.ARCHIVED_BASE_XP] = archivedBaseXp
+            }
         }
     }
 }

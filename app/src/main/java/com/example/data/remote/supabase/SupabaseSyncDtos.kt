@@ -9,6 +9,51 @@ import com.example.model.OnboardingAnswers
 import com.example.model.StoredXpStats
 import com.example.model.TaskOrHabit
 import com.example.model.UserProfileState
+import org.json.JSONObject
+
+/**
+ * Authenticated user metadata returned by Supabase Auth.
+ */
+data class SupabaseAuthUser(
+    val id: String,
+    val email: String,
+    val displayName: String? = null
+)
+
+/**
+ * In-memory Supabase Auth session.
+ * Note: keep access/refresh tokens out of plaintext DataStore/SharedPreferences and APK assets.
+ * For cross-restart persistence, store tokens encrypted via Android Keystore / EncryptedSharedPreferences.
+ */
+data class SupabaseAuthSession(
+    val accessToken: String,
+    val refreshToken: String?,
+    val expiresInSeconds: Long = 3600L,
+    val user: SupabaseAuthUser
+)
+
+/**
+ * Outcome of email/password registration or login.
+ */
+sealed interface SupabaseAuthResult {
+    data class Authenticated(val session: SupabaseAuthSession) : SupabaseAuthResult
+    data class ConfirmationRequired(val user: SupabaseAuthUser, val message: String) : SupabaseAuthResult
+    data class Error(val message: String) : SupabaseAuthResult
+}
+
+/**
+ * Parsed result from deep link `tonnyplanner://auth/callback`.
+ */
+sealed interface SupabaseOAuthCallbackResult {
+    data class SessionTokens(
+        val accessToken: String,
+        val refreshToken: String?,
+        val expiresInSeconds: Long = 3600L
+    ) : SupabaseOAuthCallbackResult
+
+    data class AuthorizationCode(val code: String) : SupabaseOAuthCallbackResult
+    data class Error(val message: String) : SupabaseOAuthCallbackResult
+}
 
 /**
  * Decoupled DTO mirroring `public.user_profiles` in `supabase/schema.sql`.
@@ -35,7 +80,60 @@ data class SupabaseUserProfileDto(
     val archivedMorningXp: Int,
     val archivedBaseXp: Int,
     val updatedAt: String? = null
-)
+) {
+    fun toJson(): JSONObject = JSONObject().apply {
+        put("user_id", userId)
+        put("display_name", displayName)
+        put("email", email)
+        put("onboarding_completed", onboardingCompleted)
+        put("main_goal", mainGoal)
+        put("daily_minutes", dailyMinutes.coerceIn(1, 480))
+        put("capture_preference", capturePreference)
+        put("discovery_source", discoverySource)
+        put("use_24_hour_format", use24HourFormat)
+        put("voice_auto_listen_enabled", voiceAutoListenEnabled)
+        put("morning_bonus_tips_enabled", morningBonusTipsEnabled)
+        put("calendar_notifications_enabled", calendarNotificationsEnabled)
+        put("focused_minutes_bonus", focusedMinutesBonus.coerceAtLeast(0))
+        put("total_xp", totalXp.coerceAtLeast(0))
+        put("xp_initialized", xpInitialized)
+        if (!lastHabitResetDate.isNullOrBlank()) {
+            put("last_habit_reset_date", lastHabitResetDate)
+        } else {
+            put("last_habit_reset_date", JSONObject.NULL)
+        }
+        put("archived_morning_completions", archivedMorningCompletions.coerceAtLeast(0))
+        put("archived_base_completions", archivedBaseCompletions.coerceAtLeast(0))
+        put("archived_morning_xp", archivedMorningXp.coerceAtLeast(0))
+        put("archived_base_xp", archivedBaseXp.coerceAtLeast(0))
+    }
+
+    companion object {
+        fun fromJson(json: JSONObject): SupabaseUserProfileDto = SupabaseUserProfileDto(
+            userId = json.optString("user_id"),
+            displayName = json.optString("display_name", "Explorador Tonny"),
+            email = json.optString("email", ""),
+            onboardingCompleted = json.optBoolean("onboarding_completed", false),
+            mainGoal = json.optString("main_goal", ""),
+            dailyMinutes = json.optInt("daily_minutes", 15).coerceIn(1, 480),
+            capturePreference = json.optString("capture_preference", ""),
+            discoverySource = json.optString("discovery_source", ""),
+            use24HourFormat = json.optBoolean("use_24_hour_format", true),
+            voiceAutoListenEnabled = json.optBoolean("voice_auto_listen_enabled", true),
+            morningBonusTipsEnabled = json.optBoolean("morning_bonus_tips_enabled", true),
+            calendarNotificationsEnabled = json.optBoolean("calendar_notifications_enabled", false),
+            focusedMinutesBonus = json.optInt("focused_minutes_bonus", 0).coerceAtLeast(0),
+            totalXp = json.optInt("total_xp", 0).coerceAtLeast(0),
+            xpInitialized = json.optBoolean("xp_initialized", false),
+            lastHabitResetDate = json.optString("last_habit_reset_date", "").takeIf { it.isNotBlank() && it != "null" },
+            archivedMorningCompletions = json.optInt("archived_morning_completions", 0).coerceAtLeast(0),
+            archivedBaseCompletions = json.optInt("archived_base_completions", 0).coerceAtLeast(0),
+            archivedMorningXp = json.optInt("archived_morning_xp", 0).coerceAtLeast(0),
+            archivedBaseXp = json.optInt("archived_base_xp", 0).coerceAtLeast(0),
+            updatedAt = json.optString("updated_at", "").takeIf { it.isNotBlank() && it != "null" }
+        )
+    }
+}
 
 /**
  * Decoupled DTO mirroring `public.calendar_items` in `supabase/schema.sql`.
