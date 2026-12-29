@@ -83,7 +83,8 @@ data class OnboardingAnswers(
 data class UserPreferences(
     val use24HourFormat: Boolean = true,
     val voiceAutoListenEnabled: Boolean = true,
-    val morningBonusTipsEnabled: Boolean = true
+    val morningBonusTipsEnabled: Boolean = true,
+    val calendarNotificationsEnabled: Boolean = false
 )
 
 data class UserProfileState(

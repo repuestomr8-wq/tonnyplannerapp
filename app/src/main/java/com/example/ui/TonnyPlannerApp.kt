@@ -44,6 +44,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected as semanticsSelected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
@@ -103,13 +109,13 @@ private val bottomTabs = listOf(
 )
 
 @Composable
-private fun BottomTabIcon(route: String) {
+private fun BottomTabIcon(route: String, iconSize: Dp = 28.dp) {
     when (route) {
-        TonnyRoutes.TODAY -> InboxTrayIcon(size = 24.dp)
-        TonnyRoutes.CALENDAR -> ColorfulCalendarIcon(size = 24.dp)
-        TonnyRoutes.TONNY -> TonnyMiniAvatar(size = 26.dp, withBackgroundCircle = false)
-        TonnyRoutes.PROGRESS -> ColorfulBarsChartIcon(size = 24.dp)
-        else -> MoreDotsCircleIcon(size = 24.dp)
+        TonnyRoutes.TODAY -> InboxTrayIcon(size = iconSize)
+        TonnyRoutes.CALENDAR -> ColorfulCalendarIcon(size = iconSize)
+        TonnyRoutes.TONNY -> TonnyMiniAvatar(size = iconSize + 2.dp, withBackgroundCircle = false)
+        TonnyRoutes.PROGRESS -> ColorfulBarsChartIcon(size = iconSize)
+        else -> MoreDotsCircleIcon(size = iconSize)
     }
 }
 
@@ -231,7 +237,17 @@ fun TonnyPlannerApp(
                                 onEditItem = viewModel::openEditSheet,
                                 onFocusItem = viewModel::openFocusMode,
                                 onDeleteItem = viewModel::deleteItem,
-                                onAddItemAtTime = { startTime -> viewModel.openCreateSheet(uiState.selectedDate, startTime) }
+                                onDuplicateItem = viewModel::duplicateItem,
+                                onAddItemAtTime = { startTime -> viewModel.openCreateSheet(uiState.selectedDate, startTime) },
+                                onToggleGoogleSync = viewModel::onToggleGoogleCalendarSync,
+                                onConfirmGoogleAuth = viewModel::confirmGoogleCalendarAuth,
+                                onCancelGoogleAuth = viewModel::cancelGoogleCalendarAuth,
+                                onManualSync = viewModel::triggerManualCalendarSync,
+                                onToggleCalendarNotifications = { enabled ->
+                                    viewModel.updateUserPreferences(calendarNotificationsEnabled = enabled)
+                                },
+                                onRetryLoad = viewModel::retryLoadCalendar,
+                                onDismissFeedback = viewModel::clearFeedbackBanner
                             )
                         }
                         composable(TonnyRoutes.TONNY) {
@@ -329,29 +345,33 @@ private fun TonnyUnifiedBottomBar(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 bottomTabs.forEach { tab ->
-                    val selected = currentRoute == tab.route
+                    val isSelected = currentRoute == tab.route
                     val interactionSource = remember { MutableInteractionSource() }
-                    Column(
+                    Box(
                         modifier = Modifier
                             .weight(1f)
+                            .height(48.dp)
                             .clip(RoundedCornerShape(16.dp))
+                            .semantics {
+                                contentDescription = tab.label
+                                role = Role.Tab
+                                semanticsSelected = isSelected
+                            }
                             .clickable(
                                 interactionSource = interactionSource,
                                 indication = null
                             ) { onSelectRoute(tab.route) }
-                            .padding(vertical = 2.dp)
                             .testTag("nav_tab_${tab.route}"),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                        contentAlignment = Alignment.Center
                     ) {
                         Box(
                             modifier = Modifier
-                                .height(34.dp)
-                                .width(58.dp)
+                                .height(42.dp)
+                                .width(60.dp)
                                 .clip(RoundedCornerShape(999.dp))
-                                .background(if (selected) TonnyNavBarActivePill else Color.Transparent)
+                                .background(if (isSelected) TonnyNavBarActivePill else Color.Transparent)
                                 .then(
-                                    if (selected) {
+                                    if (isSelected) {
                                         Modifier.border(
                                             width = 1.dp,
                                             color = TonnyCyan.copy(alpha = 0.55f),
@@ -363,18 +383,8 @@ private fun TonnyUnifiedBottomBar(
                                 ),
                             contentAlignment = Alignment.Center
                         ) {
-                            BottomTabIcon(route = tab.route)
+                            BottomTabIcon(route = tab.route, iconSize = 28.dp)
                         }
-                        Text(
-                            text = tab.label,
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontSize = 11.sp,
-                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
-                            ),
-                            color = if (selected) TonnyCyanBright else TonnyTextMuted,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
                     }
                 }
             }
@@ -402,25 +412,29 @@ private fun TonnyUnifiedNavigationRail(
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 bottomTabs.forEach { tab ->
-                    val selected = currentRoute == tab.route
-                    Column(
+                    val isSelected = currentRoute == tab.route
+                    Box(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .height(48.dp)
                             .clip(RoundedCornerShape(16.dp))
+                            .semantics {
+                                contentDescription = tab.label
+                                role = Role.Tab
+                                semanticsSelected = isSelected
+                            }
                             .clickable { onSelectRoute(tab.route) }
-                            .padding(vertical = 6.dp)
                             .testTag("nav_rail_${tab.route}"),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                        contentAlignment = Alignment.Center
                     ) {
                         Box(
                             modifier = Modifier
-                                .height(36.dp)
-                                .width(56.dp)
+                                .height(42.dp)
+                                .width(58.dp)
                                 .clip(RoundedCornerShape(999.dp))
-                                .background(if (selected) TonnyNavBarActivePill else Color.Transparent)
+                                .background(if (isSelected) TonnyNavBarActivePill else Color.Transparent)
                                 .then(
-                                    if (selected) {
+                                    if (isSelected) {
                                         Modifier.border(
                                             width = 1.dp,
                                             color = TonnyCyan.copy(alpha = 0.55f),
@@ -432,17 +446,8 @@ private fun TonnyUnifiedNavigationRail(
                                 ),
                             contentAlignment = Alignment.Center
                         ) {
-                            BottomTabIcon(route = tab.route)
+                            BottomTabIcon(route = tab.route, iconSize = 28.dp)
                         }
-                        Text(
-                            text = tab.label,
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontSize = 11.sp,
-                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
-                            ),
-                            color = if (selected) TonnyCyanBright else TonnyTextMuted,
-                            maxLines = 1
-                        )
                     }
                 }
                 Spacer(modifier = Modifier.weight(1f))

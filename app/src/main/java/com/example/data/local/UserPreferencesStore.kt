@@ -36,6 +36,7 @@ class UserPreferencesStore(private val context: Context) {
         val USE_24_HOUR = booleanPreferencesKey("use_24_hour")
         val VOICE_AUTO_LISTEN = booleanPreferencesKey("voice_auto_listen")
         val MORNING_BONUS_TIPS = booleanPreferencesKey("morning_bonus_tips")
+        val CALENDAR_NOTIFICATIONS = booleanPreferencesKey("calendar_notifications")
 
         val FOCUSED_MINUTES_BONUS = intPreferencesKey("focused_minutes_bonus")
 
@@ -66,7 +67,8 @@ class UserPreferencesStore(private val context: Context) {
             preferences = UserPreferences(
                 use24HourFormat = prefs[Keys.USE_24_HOUR] ?: true,
                 voiceAutoListenEnabled = prefs[Keys.VOICE_AUTO_LISTEN] ?: true,
-                morningBonusTipsEnabled = prefs[Keys.MORNING_BONUS_TIPS] ?: true
+                morningBonusTipsEnabled = prefs[Keys.MORNING_BONUS_TIPS] ?: true,
+                calendarNotificationsEnabled = prefs[Keys.CALENDAR_NOTIFICATIONS] ?: false
             )
         )
     }
@@ -170,6 +172,7 @@ class UserPreferencesStore(private val context: Context) {
             prefs[Keys.USE_24_HOUR] = profile.preferences.use24HourFormat
             prefs[Keys.VOICE_AUTO_LISTEN] = profile.preferences.voiceAutoListenEnabled
             prefs[Keys.MORNING_BONUS_TIPS] = profile.preferences.morningBonusTipsEnabled
+            prefs[Keys.CALENDAR_NOTIFICATIONS] = profile.preferences.calendarNotificationsEnabled
         }
     }
 }

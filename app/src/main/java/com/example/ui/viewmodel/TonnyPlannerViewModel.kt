@@ -6,7 +6,13 @@ import androidx.lifecycle.viewModelScope
 import com.example.data.local.TonnyDatabase
 import com.example.data.local.UserPreferencesStore
 import com.example.data.remote.MockAntigravityPlannerService
+import com.example.data.repository.CalendarContentState
+import com.example.data.repository.CalendarSyncConnectionState
+import com.example.data.repository.CalendarSyncRepository
+import com.example.data.repository.CalendarSyncResult
+import com.example.data.repository.CalendarSyncUiState
 import com.example.data.repository.GamificationEngine
+import com.example.data.repository.MockCalendarSyncRepository
 import com.example.data.repository.TonnyPlannerRepository
 import com.example.data.repository.TonnyStorageService
 import com.example.model.AssistantMessage
@@ -92,6 +98,8 @@ data class TonnyPlannerUiState(
     val createSheetDate: String = DateTimeUtils.todayIso(),
     val createSheetStartTime: String? = null,
     val createSheetEndTime: String? = null,
+    val calendarSync: CalendarSyncUiState = CalendarSyncUiState(),
+    val calendarContentState: CalendarContentState = CalendarContentState.CONTENT,
     val feedbackBanner: String? = null
 ) {
     val selectedDateItems: List<TaskOrHabit>
@@ -111,6 +119,8 @@ class TonnyPlannerViewModel(application: Application) : AndroidViewModel(applica
         preferencesStore = UserPreferencesStore(application),
         remoteService = MockAntigravityPlannerService()
     )
+
+    private val calendarSyncRepository: CalendarSyncRepository = MockCalendarSyncRepository()
 
     private val _uiState = MutableStateFlow(TonnyPlannerUiState())
     val uiState: StateFlow<TonnyPlannerUiState> = _uiState.asStateFlow()
@@ -327,19 +337,164 @@ class TonnyPlannerViewModel(application: Application) : AndroidViewModel(applica
     fun updateUserPreferences(
         use24HourFormat: Boolean? = null,
         voiceAutoListenEnabled: Boolean? = null,
-        morningBonusTipsEnabled: Boolean? = null
+        morningBonusTipsEnabled: Boolean? = null,
+        calendarNotificationsEnabled: Boolean? = null
     ) {
         viewModelScope.launch {
             val current = _uiState.value.userProfile
             val updatedPrefs = current.preferences.copy(
                 use24HourFormat = use24HourFormat ?: current.preferences.use24HourFormat,
                 voiceAutoListenEnabled = voiceAutoListenEnabled ?: current.preferences.voiceAutoListenEnabled,
-                morningBonusTipsEnabled = morningBonusTipsEnabled ?: current.preferences.morningBonusTipsEnabled
+                morningBonusTipsEnabled = morningBonusTipsEnabled ?: current.preferences.morningBonusTipsEnabled,
+                calendarNotificationsEnabled = calendarNotificationsEnabled ?: current.preferences.calendarNotificationsEnabled
             )
             val updated = current.copy(preferences = updatedPrefs)
             storageService.saveUserProfile(updated)
             _uiState.update { it.copy(userProfile = updated) }
         }
+    }
+
+    // --- Google Calendar Sync (UI Contract / Mock) ---
+
+    fun onToggleGoogleCalendarSync(enabled: Boolean) {
+        if (!enabled) {
+            viewModelScope.launch {
+                calendarSyncRepository.disconnect(keepLocalData = true)
+                _uiState.update { current ->
+                    current.copy(
+                        calendarSync = current.calendarSync.copy(
+                            isEnabled = false,
+                            connectionState = CalendarSyncConnectionState.DISCONNECTED,
+                            errorMessage = null,
+                            pendingAuthConfirmation = false
+                        ),
+                        feedbackBanner = "Sincronización desactivada. Tus datos locales se conservan."
+                    )
+                }
+            }
+            return
+        }
+
+        // Open simulated authorization step; cancelling performs rollback to false.
+        _uiState.update { current ->
+            current.copy(
+                calendarSync = current.calendarSync.copy(
+                    isEnabled = true,
+                    pendingAuthConfirmation = true,
+                    errorMessage = null
+                )
+            )
+        }
+    }
+
+    fun confirmGoogleCalendarAuth() {
+        _uiState.update { current ->
+            current.copy(
+                calendarSync = current.calendarSync.copy(
+                    isEnabled = true,
+                    pendingAuthConfirmation = false,
+                    connectionState = CalendarSyncConnectionState.SYNCING,
+                    errorMessage = null
+                )
+            )
+        }
+        viewModelScope.launch {
+            val previousToken = _uiState.value.calendarSync.syncToken
+            when (val result = calendarSyncRepository.connectAndSync(previousToken)) {
+                is CalendarSyncResult.Success -> {
+                    _uiState.update { current ->
+                        current.copy(
+                            calendarSync = current.calendarSync.copy(
+                                isEnabled = true,
+                                connectionState = CalendarSyncConnectionState.CONNECTED,
+                                lastSyncedAtLabel = result.syncedAtLabel,
+                                syncToken = result.syncToken,
+                                connectedCalendarId = result.calendarId,
+                                errorMessage = null,
+                                records = result.updatedRecords
+                            ),
+                            feedbackBanner = "Google Calendar conectado (sincronización simulada)"
+                        )
+                    }
+                }
+                is CalendarSyncResult.Failure -> {
+                    _uiState.update { current ->
+                        current.copy(
+                            calendarSync = current.calendarSync.copy(
+                                connectionState = CalendarSyncConnectionState.ERROR,
+                                errorMessage = result.message
+                            ),
+                            feedbackBanner = result.message
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    fun cancelGoogleCalendarAuth() {
+        // Explicit rollback if user cancels authorization
+        _uiState.update { current ->
+            current.copy(
+                calendarSync = current.calendarSync.copy(
+                    isEnabled = false,
+                    pendingAuthConfirmation = false,
+                    connectionState = CalendarSyncConnectionState.DISCONNECTED,
+                    errorMessage = null
+                ),
+                feedbackBanner = "Autorización cancelada. Sincronización desactivada."
+            )
+        }
+    }
+
+    fun triggerManualCalendarSync() {
+        val syncState = _uiState.value.calendarSync
+        if (!syncState.isEnabled || syncState.connectionState == CalendarSyncConnectionState.SYNCING) return
+        _uiState.update { current ->
+            current.copy(
+                calendarSync = current.calendarSync.copy(
+                    connectionState = CalendarSyncConnectionState.SYNCING,
+                    errorMessage = null
+                )
+            )
+        }
+        viewModelScope.launch {
+            val result = calendarSyncRepository.syncIncremental(
+                calendarId = syncState.connectedCalendarId ?: "primary",
+                syncToken = syncState.syncToken
+            )
+            when (result) {
+                is CalendarSyncResult.Success -> {
+                    _uiState.update { current ->
+                        current.copy(
+                            calendarSync = current.calendarSync.copy(
+                                connectionState = CalendarSyncConnectionState.CONNECTED,
+                                lastSyncedAtLabel = result.syncedAtLabel,
+                                syncToken = result.syncToken,
+                                connectedCalendarId = result.calendarId,
+                                errorMessage = null
+                            ),
+                            feedbackBanner = "Calendario sincronizado (${result.syncedAtLabel})"
+                        )
+                    }
+                }
+                is CalendarSyncResult.Failure -> {
+                    _uiState.update { current ->
+                        current.copy(
+                            calendarSync = current.calendarSync.copy(
+                                connectionState = CalendarSyncConnectionState.ERROR,
+                                errorMessage = result.message
+                            ),
+                            feedbackBanner = result.message
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    fun retryLoadCalendar() {
+        _uiState.update { it.copy(calendarContentState = CalendarContentState.CONTENT) }
     }
 
     // --- Date & Calendar Navigation ---

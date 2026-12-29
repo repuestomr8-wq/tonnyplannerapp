@@ -3,12 +3,14 @@ package com.example.ui.screens
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -24,6 +26,7 @@ import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
@@ -45,18 +48,25 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathMeasure
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.model.GamificationState
 import com.example.model.TaskOrHabit
 import com.example.model.TonnyState
 import com.example.ui.components.HorizontalDateStrip
-import com.example.ui.components.LevelXpHeaderCard
 import com.example.ui.components.PlannerItemCard
 import com.example.ui.components.TonnyAvatarImage
 import com.example.ui.theme.TonnyAmberBright
@@ -119,17 +129,17 @@ fun TodayScreen(
             contentPadding = PaddingValues(
                 start = 16.dp,
                 end = 16.dp,
-                top = 14.dp,
-                bottom = 92.dp
+                top = 12.dp,
+                bottom = 104.dp
             ),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            // Header: Título, fecha y badge nivel/XP compacto
+            // Header: Título + fecha a la izquierda, indicador Nivel/XP compacto sin borde a la derecha
             item {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Column(
                         modifier = Modifier.weight(1f),
@@ -138,7 +148,9 @@ fun TodayScreen(
                         Text(
                             text = "Bandeja de entrada",
                             style = MaterialTheme.typography.headlineMedium,
-                            color = TonnyTextPrimary
+                            color = TonnyTextPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                         Text(
                             text = DateTimeUtils.formatReadableDate(uiState.selectedDate),
@@ -146,43 +158,50 @@ fun TodayScreen(
                             color = TonnyTextSecondary
                         )
                     }
-                }
-            }
 
-            // Level & XP card
-            item {
-                LevelXpHeaderCard(
-                    gamification = uiState.gamification,
-                    morningBonusEnabled = morningBonusEnabled
-                )
-            }
-
-            // Semana: tira horizontal de días con día activo resaltado y puntos pequeños debajo
-            item {
-                HorizontalDateStrip(
-                    days = dateStrip,
-                    selectedDate = uiState.selectedDate,
-                    onSelectDate = onSelectDate
-                )
-            }
-
-            // "Bloque en curso" active focus card (or ready-to-start block card)
-            val activeSession = uiState.focusSession
-            if (activeSession != null) {
-                item {
-                    ActiveFocusBlockCard(
-                        session = activeSession,
-                        onOpenFullFocus = { onFocusItem(activeSession.task) },
-                        onCancel = onCancelFocusBlock,
-                        onComplete = onCompleteFocusBlock
+                    CompactLevelXpHeaderIndicator(
+                        gamification = uiState.gamification,
+                        morningBonusEnabled = morningBonusEnabled,
+                        modifier = Modifier.width(128.dp)
                     )
                 }
-            } else if (suggestedFocusTask != null) {
-                item {
-                    SuggestedFocusBlockCard(
-                        task = suggestedFocusTask,
-                        onStartFocus = { onFocusItem(suggestedFocusTask) }
-                    )
+            }
+
+            // Semana + Bloque de Foco cuadrado (1x1) junto a la tira de días
+            item {
+                val activeSession = uiState.focusSession
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Box(modifier = Modifier.weight(1f)) {
+                        HorizontalDateStrip(
+                            days = dateStrip,
+                            selectedDate = uiState.selectedDate,
+                            onSelectDate = onSelectDate
+                        )
+                    }
+
+                    if (activeSession != null) {
+                        ActiveFocusBlockCard(
+                            session = activeSession,
+                            onOpenFullFocus = { onFocusItem(activeSession.task) },
+                            onCancel = onCancelFocusBlock,
+                            onComplete = onCompleteFocusBlock,
+                            modifier = Modifier
+                                .width(104.dp)
+                                .aspectRatio(1f)
+                        )
+                    } else if (suggestedFocusTask != null) {
+                        SuggestedFocusBlockCard(
+                            task = suggestedFocusTask,
+                            onStartFocus = { onFocusItem(suggestedFocusTask) },
+                            modifier = Modifier
+                                .width(104.dp)
+                                .aspectRatio(1f)
+                        )
+                    }
                 }
             }
 
@@ -321,152 +340,188 @@ fun TodayScreen(
 }
 
 @Composable
+private fun CompactLevelXpHeaderIndicator(
+    gamification: com.example.model.GamificationState,
+    morningBonusEnabled: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val isMorningBonusActive = morningBonusEnabled && DateTimeUtils.isCurrentlyMorning()
+    Column(
+        modifier = modifier.testTag("compact_level_xp_indicator"),
+        verticalArrangement = Arrangement.spacedBy(5.dp),
+        horizontalAlignment = Alignment.End
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Text(
+                    text = "NV ${gamification.currentLevel}",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = TonnyEmeraldBright,
+                    maxLines = 1
+                )
+                if (isMorningBonusActive) {
+                    Icon(
+                        imageVector = Icons.Rounded.Bolt,
+                        contentDescription = "Bonus matutino activo",
+                        tint = TonnyAmberBright,
+                        modifier = Modifier.size(13.dp)
+                    )
+                }
+            }
+            Text(
+                text = "${gamification.currentLevelXp}/${gamification.nextLevelXpRequired} XP",
+                style = MaterialTheme.typography.labelSmall,
+                color = TonnyTextSecondary,
+                maxLines = 1
+            )
+        }
+
+        LinearProgressIndicator(
+            progress = { gamification.progressFraction },
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(8.dp)
+                .clip(RoundedCornerShape(999.dp)),
+            color = TonnyCyan,
+            trackColor = TonnySurfaceHighlight,
+            strokeCap = StrokeCap.Round
+        )
+    }
+}
+
+@Composable
 private fun ActiveFocusBlockCard(
     session: FocusSessionState,
     onOpenFullFocus: () -> Unit,
     onCancel: () -> Unit,
-    onComplete: () -> Unit
+    onComplete: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val totalSeconds = (session.presetMinutes * 60).coerceAtLeast(1)
     val elapsedFraction = (1f - session.remainingSeconds.toFloat() / totalSeconds.toFloat()).coerceIn(0f, 1f)
     val mins = session.remainingSeconds / 60
     val secs = session.remainingSeconds % 60
     val clockText = String.format(Locale.US, "%02d:%02d", mins, secs)
+    val cornerRadius = 20.dp
 
-    Surface(
-        modifier = Modifier
-            .fillMaxWidth()
+    Box(
+        modifier = modifier
             .testTag("active_focus_block_card")
-            .clip(RoundedCornerShape(20.dp))
+            .clip(RoundedCornerShape(cornerRadius))
+            .background(
+                Brush.linearGradient(
+                    listOf(Color(0xFF143144), Color(0xFF102432))
+                )
+            )
             .clickable(onClick = onOpenFullFocus),
-        shape = RoundedCornerShape(20.dp),
-        color = TonnySurfaceElevated,
-        border = BorderStroke(1.dp, TonnyCyan.copy(alpha = 0.45f))
+        contentAlignment = Alignment.Center
     ) {
+        // Countdown progress drawn along the rounded-rect border
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val strokePx = 3.dp.toPx()
+            val half = strokePx / 2f
+            val r = (cornerRadius.toPx() - half).coerceAtLeast(0f)
+            val rect = RoundRect(
+                left = half,
+                top = half,
+                right = size.width - half,
+                bottom = size.height - half,
+                cornerRadius = CornerRadius(r, r)
+            )
+            val fullPath = Path().apply { addRoundRect(rect) }
+            drawPath(
+                path = fullPath,
+                color = TonnySurfaceHighlight,
+                style = Stroke(width = strokePx)
+            )
+            val progressFraction = if (elapsedFraction == 0f) 0.02f else elapsedFraction
+            val measure = PathMeasure().apply { setPath(fullPath, false) }
+            val progressPath = Path()
+            measure.getSegment(0f, measure.length * progressFraction, progressPath, true)
+            drawPath(
+                path = progressPath,
+                color = TonnyCyanBright,
+                style = Stroke(width = strokePx, cap = StrokeCap.Round)
+            )
+        }
+
         Column(
             modifier = Modifier
-                .fillMaxWidth()
-                .background(
-                    Brush.linearGradient(
-                        listOf(Color(0xFF143144), Color(0xFF102432))
-                    )
-                )
-                .padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+                .fillMaxSize()
+                .padding(horizontal = 8.dp, vertical = 10.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.SpaceBetween
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(48.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(TonnySurfaceHighlight),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.LaptopMac,
-                        contentDescription = null,
-                        tint = Color(0xFFD5E6F2),
-                        modifier = Modifier.size(26.dp)
-                    )
-                }
-
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Bloque en curso",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = TonnyTextSecondary
-                    )
-                    Text(
-                        text = session.task.title,
-                        style = MaterialTheme.typography.titleMedium,
-                        color = TonnyTextPrimary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-
-                Icon(
-                    imageVector = Icons.Rounded.AutoAwesome,
-                    contentDescription = null,
-                    tint = TonnyAmberBright,
-                    modifier = Modifier.size(20.dp)
-                )
-            }
-
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Surface(
-                    onClick = onCancel,
+                Box(
                     modifier = Modifier
-                        .size(40.dp)
+                        .size(26.dp)
+                        .clip(CircleShape)
+                        .background(TonnySurfaceHighlight.copy(alpha = 0.8f))
+                        .clickable(onClick = onCancel)
                         .testTag("active_block_cancel"),
-                    shape = RoundedCornerShape(12.dp),
-                    color = TonnySurfaceHighlight
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.Rounded.Close,
-                            contentDescription = "Cancelar bloque en curso",
-                            tint = TonnyTextSecondary,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-                }
-
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    contentAlignment = Alignment.Center
                 ) {
                     Icon(
-                        imageVector = Icons.Outlined.Timer,
-                        contentDescription = null,
-                        tint = TonnyCyanBright,
-                        modifier = Modifier.size(19.dp)
-                    )
-                    Text(
-                        text = clockText,
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
-                        color = TonnyCyanBright
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = "Cancelar bloque en curso",
+                        tint = TonnyTextSecondary,
+                        modifier = Modifier.size(14.dp)
                     )
                 }
 
-                Surface(
-                    onClick = onComplete,
+                Icon(
+                    imageVector = Icons.Outlined.Timer,
+                    contentDescription = "Bloque en curso",
+                    tint = TonnyCyanBright,
+                    modifier = Modifier.size(16.dp)
+                )
+
+                Box(
                     modifier = Modifier
-                        .size(40.dp)
+                        .size(26.dp)
+                        .clip(CircleShape)
+                        .background(TonnyEmeraldSoft)
+                        .clickable(onClick = onComplete)
                         .testTag("active_block_complete"),
-                    shape = RoundedCornerShape(12.dp),
-                    color = TonnySurfaceHighlight,
-                    border = BorderStroke(1.dp, TonnyCyan.copy(alpha = 0.5f))
+                    contentAlignment = Alignment.Center
                 ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.Rounded.Check,
-                            contentDescription = "Completar bloque en curso",
-                            tint = TonnyTextPrimary,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
+                    Icon(
+                        imageVector = Icons.Rounded.Check,
+                        contentDescription = "Completar bloque en curso",
+                        tint = TonnyEmeraldBright,
+                        modifier = Modifier.size(14.dp)
+                    )
                 }
             }
 
-            LinearProgressIndicator(
-                progress = { if (elapsedFraction == 0f) 0.42f else elapsedFraction },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(6.dp)
-                    .clip(RoundedCornerShape(999.dp)),
-                color = TonnyCyan,
-                trackColor = TonnySurfaceHighlight,
-                strokeCap = StrokeCap.Round
+            Text(
+                text = clockText,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                color = TonnyCyanBright,
+                maxLines = 1
+            )
+
+            Text(
+                text = session.task.title,
+                style = MaterialTheme.typography.labelSmall,
+                color = TonnyTextSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center
             )
         }
     }
@@ -475,11 +530,11 @@ private fun ActiveFocusBlockCard(
 @Composable
 private fun SuggestedFocusBlockCard(
     task: TaskOrHabit,
-    onStartFocus: () -> Unit
+    onStartFocus: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     Surface(
-        modifier = Modifier
-            .fillMaxWidth()
+        modifier = modifier
             .testTag("suggested_focus_block_card")
             .clip(RoundedCornerShape(20.dp))
             .clickable(onClick = onStartFocus),
@@ -487,62 +542,49 @@ private fun SuggestedFocusBlockCard(
         color = TonnySurfaceElevated,
         border = BorderStroke(1.dp, TonnyBorder)
     ) {
-        Row(
+        Column(
             modifier = Modifier
-                .fillMaxWidth()
+                .fillMaxSize()
                 .background(
                     Brush.linearGradient(
                         listOf(Color(0xFF142E40), Color(0xFF10222E))
                     )
                 )
-                .padding(14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                .padding(10.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.SpaceBetween
         ) {
             Box(
                 modifier = Modifier
-                    .size(46.dp)
-                    .clip(RoundedCornerShape(13.dp))
-                    .background(TonnySurfaceHighlight),
+                    .size(34.dp)
+                    .clip(CircleShape)
+                    .background(TonnyCyan),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.LaptopMac,
-                    contentDescription = null,
-                    tint = TonnyCyanBright,
-                    modifier = Modifier.size(24.dp)
+                    imageVector = Icons.Rounded.PlayArrow,
+                    contentDescription = "Iniciar modo foco",
+                    tint = Color.White,
+                    modifier = Modifier.size(20.dp)
                 )
             }
 
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = "Siguiente bloque sugerido",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = TonnyTextSecondary
-                )
-                Text(
-                    text = task.title,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = TonnyTextPrimary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
+            Text(
+                text = "Foco",
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.Bold,
+                color = TonnyCyanBright,
+                maxLines = 1
+            )
 
-            Surface(
-                onClick = onStartFocus,
-                shape = RoundedCornerShape(12.dp),
-                color = TonnyCyan
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    Icon(Icons.Rounded.PlayArrow, null, tint = Color.White, modifier = Modifier.size(16.dp))
-                    Text("Foco", style = MaterialTheme.typography.labelLarge, color = Color.White)
-                }
-            }
+            Text(
+                text = task.title,
+                style = MaterialTheme.typography.labelSmall,
+                color = TonnyTextSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center
+            )
         }
     }
 }

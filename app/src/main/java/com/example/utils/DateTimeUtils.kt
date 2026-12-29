@@ -164,6 +164,30 @@ object DateTimeUtils {
         return parts.firstOrNull()?.toIntOrNull()?.takeIf { it in 0..23 }
     }
 
+    fun parseMinutesOfDay(timeHm: String?): Int? {
+        val normalized = normalizeTimeHm(timeHm) ?: return null
+        val parts = normalized.split(":")
+        val hour = parts[0].toIntOrNull() ?: return null
+        val minute = parts[1].toIntOrNull() ?: return null
+        return hour * 60 + minute
+    }
+
+    fun nowMinutesOfDay(): Int {
+        val cal = Calendar.getInstance()
+        return cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE)
+    }
+
+    fun formatCountdownMinutes(deltaMinutes: Int): String {
+        val safe = deltaMinutes.coerceAtLeast(1)
+        val hours = safe / 60
+        val mins = safe % 60
+        return when {
+            hours > 0 && mins > 0 -> "${hours}h ${mins}m"
+            hours > 0 -> "${hours}h"
+            else -> "${mins}m"
+        }
+    }
+
     private fun toDayChip(isoDate: String, todayIso: String): DayChip {
         val cal = parseIsoToCalendar(isoDate)
         val dowIndex = cal.get(Calendar.DAY_OF_WEEK) - 1
